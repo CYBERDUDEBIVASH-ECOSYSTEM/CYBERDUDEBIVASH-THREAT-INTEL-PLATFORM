@@ -32,9 +32,10 @@ the item and the policy file, so producers, publishers and feed writers agree.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
-from datetime import datetime
+from datetime import date, datetime
 import re
 import unicodedata
 from pathlib import Path
@@ -59,6 +60,17 @@ COMPONENT_LABEL_KEYS = ("tlp", "tlp_label")
 _DEFAULT_POLICY: Dict[str, Any] = {
     "legacy_white_treated_as_clear": False,
     "first_party_public_sources": [],
+}
+
+# A projection name is bound to exactly one source id and one host list. These sources are
+# NEVER authorizable as a plain host allowlist: only an item that is a schema-exact projection
+# (see _nvd_metadata_projection / _cisa_kev_projection) can be policy-assigned.
+_PROJECTION_BINDINGS: Dict[str, Tuple[str, List[str]]] = {
+    "nvd_metadata_v1": ("nist nvd", ["nvd.nist.gov"]),
+    "cisa_kev_v1": ("cisa kev", ["www.cisa.gov"]),
+}
+_PROJECTION_ONLY_SOURCES: Dict[str, Tuple[str, List[str]]] = {
+    src: (proj, hosts) for proj, (src, hosts) in _PROJECTION_BINDINGS.items()
 }
 
 
@@ -121,13 +133,14 @@ def load_policy(path: Path = POLICY_PATH) -> Dict[str, Any]:
             entry = {"source": e["source"].strip().lower(),
                      "hosts": sorted({h.strip().lower().lstrip(".") for h in e["hosts"]})}
             if "projection" in e:
-                if (e["projection"] != "nvd_metadata_v1" or entry["source"] != "nist nvd"
-                        or entry["hosts"] != ["nvd.nist.gov"]):
+                binding = _PROJECTION_BINDINGS.get(e["projection"])
+                if (binding is None or entry["source"] != binding[0] or entry["hosts"] != binding[1]):
                     return dict(_DEFAULT_POLICY)
                 entry["projection"] = e["projection"]
-            # NVD metadata authorization must never silently downgrade to a broad host allowlist.
-            if entry["source"] == "nist nvd" and entry.get("projection") != "nvd_metadata_v1":
-                return dict(_DEFAULT_POLICY)
+            # Projection-scoped sources (NVD, CISA KEV) must never silently downgrade to a broad host allowlist.
+            for _src, (_proj, _hosts) in _PROJECTION_ONLY_SOURCES.items():
+                if entry["source"] == _src and entry.get("projection") != _proj:
+                    return dict(_DEFAULT_POLICY)
             entries.append(entry)
         return {"legacy_white_treated_as_clear": raw.get("legacy_white_treated_as_clear") is True,
                 "first_party_public_sources": entries}
@@ -244,6 +257,90 @@ def _nvd_metadata_projection(item: Dict[str, Any]) -> bool:
             and item["metric_validation"] == "CVSS31_ARITHMETIC_VERIFIED")
 
 
+# ---------------------------------------------------------------------------------------------
+# CISA KEV scoped projection (cisa_kev_v1)
+#
+# Same contract as the NVD projection: a publication-policy SHAPE check, NOT source attestation.
+# It proves the record is exactly the constrained factual projection and nothing else. Whether the
+# CVE is really a member of the pinned catalogue is established ONLY by trusted ingestion
+# (scripts/cisa_kev_projection.py), which verifies the raw catalogue bytes and entry. CISA-authored
+# prose (vulnerabilityName, shortDescription, requiredAction, notes) is never carried.
+# ---------------------------------------------------------------------------------------------
+_CISA_KEV_FIELDS = (_NVD_METADATA_FIELDS - {"vuln_status"}) | frozenset({
+    "kev", "kev_present", "kev_date", "kev_due", "kev_catalogue_version",
+    "kev_catalogue_sha256", "kev_entry_sha256", "kev_ransomware_use",
+})
+_CISA_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_CISA_VERSION = re.compile(r"[0-9]{4}\.[0-9]{2}\.[0-9]{2}")
+CISA_KEV_CATALOGUE_URL = "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?field_cve="
+CISA_KEV_RANSOMWARE_VALUES = ("Known", "Unknown")
+
+
+def cisa_kev_identity(cve: str) -> str:
+    """Deterministic, namespaced record id. Stable per CVE across catalogue versions and disjoint
+    from every other id namespace by construction (hash input carries the projection name)."""
+    return "intel--" + hashlib.sha256(("cisa_kev_v1:" + cve).encode("ascii")).hexdigest()[:16]
+
+
+def _cisa_kev_projection(item: Dict[str, Any]) -> bool:
+    if set(item) != _CISA_KEV_FIELDS or item.get("is_published") is not True:
+        return False
+    cve = item.get("cve_id")
+    if not isinstance(cve, str) or not _NVD_CVE.fullmatch(cve) or item["id"] != cisa_kev_identity(cve):
+        return False
+    strings = ("title", "description", "source", "source_name", "feed_source", "source_url", "content_hash",
+               "content_hash_scope", "kev_status", "kev", "kev_date", "kev_due", "kev_catalogue_version",
+               "kev_catalogue_sha256", "kev_entry_sha256", "kev_ransomware_use", "published_at",
+               "publication_timestamp", "timestamp", "retrieval_timestamp", "source_modified_at",
+               "threat_type", "metric_validation")
+    if not all(isinstance(item[k], str) for k in strings):
+        return False
+    if not (_CISA_DATE.fullmatch(item["kev_date"]) and _CISA_DATE.fullmatch(item["kev_due"])
+            and _CISA_VERSION.fullmatch(item["kev_catalogue_version"])):
+        return False
+    try:
+        added, due = date.fromisoformat(item["kev_date"]), date.fromisoformat(item["kev_due"])
+    except ValueError:
+        return False
+    kev_date, kev_due = item["kev_date"], item["kev_due"]
+    if (due < added or item["source"] != "CISA KEV" or item["source_name"] != "CISA KEV"
+            or item["feed_source"] != "cisa_kev"
+            or item["source_url"] != CISA_KEV_CATALOGUE_URL + cve
+            or item["cve_ids"] != [cve] or item["cves"] != [cve]
+            or item["title"] != cve + " — CISA Known Exploited Vulnerabilities catalogue entry"
+            or item["description"] != (
+                f"CISA lists {cve} in the Known Exploited Vulnerabilities catalogue "
+                f"(added {kev_date}; remediation due {kev_due}). Review the linked catalogue entry "
+                "and vendor guidance for affected products and remediation.")):
+        return False
+    if (not _NVD_HEX.fullmatch(item["content_hash"]) or item["content_hash"] != item["kev_entry_sha256"]
+            or not _NVD_HEX.fullmatch(item["kev_entry_sha256"])
+            or not _NVD_HEX.fullmatch(item["kev_catalogue_sha256"])
+            or item["content_hash_scope"] != "canonical_cisa_kev_entry_sha256"
+            or type(item["evidence_count"]) is not int or item["evidence_count"] != 1
+            or type(item["corroboration_count"]) is not int or item["corroboration_count"] != 0
+            or type(item["trust_score"]) not in (int, float) or item["trust_score"] != 9.0
+            or item["threat_type"] != "CVE" or item["iocs"] != []
+            or type(item["ioc_count"]) is not int or item["ioc_count"] != 0
+            # KEV membership is the ONLY claim this projection makes; every metric stays uncertified.
+            or item["kev_status"] != "confirmed" or item["kev"] != "YES" or item["kev_present"] is not True
+            or item["kev_ransomware_use"] not in CISA_KEV_RANSOMWARE_VALUES
+            or any(item[k] is not None for k in ("cvss_score", "cvss_version", "cvss_vector", "cvss_severity",
+                                                 "risk_score", "severity", "epss_score"))
+            or item["metric_validation"] != "METRIC_REVIEW_REQUIRED"):
+        return False
+    try:
+        pub, modified, retrieved = (datetime.fromisoformat(item[k].replace("Z", "+00:00")) for k in
+                                    ("published_at", "source_modified_at", "retrieval_timestamp"))
+        if (any(t.tzinfo is None for t in (pub, modified, retrieved)) or not pub <= modified <= retrieved
+                or item["published_at"] != kev_date + "T00:00:00+00:00"
+                or item["published_at"] != item["publication_timestamp"] or item["timestamp"] != item["published_at"]):
+            return False
+    except (ValueError, TypeError, OverflowError):
+        return False
+    return True
+
+
 def _approved_collector(item: Dict[str, Any], pol: Dict[str, Any]) -> bool:
     """True only when the item's source id AND its source-URL host both match one operator-approved entry."""
     src = str(item.get("source") or item.get("feed_source") or "").strip().lower()
@@ -256,6 +353,11 @@ def _approved_collector(item: Dict[str, Any], pol: Dict[str, Any]) -> bool:
         if src == "nist nvd":
             if (e.get("projection") == "nvd_metadata_v1" and e.get("hosts") == ["nvd.nist.gov"]
                     and host == "nvd.nist.gov" and _nvd_metadata_projection(item)):
+                return True
+            continue
+        if src == "cisa kev":
+            if (e.get("projection") == "cisa_kev_v1" and e.get("hosts") == ["www.cisa.gov"]
+                    and host == "www.cisa.gov" and _cisa_kev_projection(item)):
                 return True
             continue
         if any(host == h or host.endswith("." + h) for h in e.get("hosts", [])):
@@ -341,8 +443,10 @@ def materialize_nvd_public_classification(item: Dict[str, Any], policy: Dict[str
     decision = publication_decision(item, policy)
     if not decision["allowed"]:
         raise ValueError("P0_PUBLIC_CLASSIFICATION_DENIED: " + decision["reason_code"])
+    # Name kept for backward compatibility (imported by p0_r44_publication_boundary); it now covers
+    # both scoped projections. Only a policy-assigned scoped projection is ever labelled.
     if (decision["assignment"] == "policy_first_party_public_source"
-            and item.get("source") == "NIST NVD"):
+            and item.get("source") in ("NIST NVD", "CISA KEV")):
         out["tlp"] = decision["label"]
         out["tlp_assignment"] = decision["assignment"]
     return out
