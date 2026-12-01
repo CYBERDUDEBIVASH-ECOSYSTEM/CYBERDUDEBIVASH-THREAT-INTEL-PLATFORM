@@ -289,7 +289,7 @@ def _cisa_kev_projection(item: Dict[str, Any]) -> bool:
     if not isinstance(cve, str) or not _NVD_CVE.fullmatch(cve) or item["id"] != cisa_kev_identity(cve):
         return False
     strings = ("title", "description", "source", "source_name", "feed_source", "source_url", "content_hash",
-               "content_hash_scope", "kev_status", "kev", "kev_date", "kev_due", "kev_catalogue_version",
+               "content_hash_scope", "kev_status", "kev_date", "kev_due", "kev_catalogue_version",
                "kev_catalogue_sha256", "kev_entry_sha256", "kev_ransomware_use", "published_at",
                "publication_timestamp", "timestamp", "retrieval_timestamp", "source_modified_at",
                "threat_type", "metric_validation")
@@ -323,7 +323,8 @@ def _cisa_kev_projection(item: Dict[str, Any]) -> bool:
             or item["threat_type"] != "CVE" or item["iocs"] != []
             or type(item["ioc_count"]) is not int or item["ioc_count"] != 0
             # KEV membership is the ONLY claim this projection makes; every metric stays uncertified.
-            or item["kev_status"] != "confirmed" or item["kev"] != "YES" or item["kev_present"] is not True
+            # kev is a boolean to match the production feed schema (consumers test kev === true).
+            or item["kev_status"] != "confirmed" or item["kev"] is not True or item["kev_present"] is not True
             or item["kev_ransomware_use"] not in CISA_KEV_RANSOMWARE_VALUES
             or any(item[k] is not None for k in ("cvss_score", "cvss_version", "cvss_vector", "cvss_severity",
                                                  "risk_score", "severity", "epss_score"))

@@ -92,6 +92,16 @@ class ScopedCisaKevPolicyTests(unittest.TestCase):
             self.assertFalse(self.allowed(dict(base, ioc_count=bogus)), repr(bogus))
         self.assertFalse(self.allowed(dict(base, retrieval_timestamp="2026-12-01T17:50:08")))  # naive tz
 
+    def test_kev_flag_is_a_boolean_like_the_production_feed(self):
+        row = projection()
+        self.assertIs(row["kev"], True)  # consumers test item.kev === true
+        for bogus in ("YES", "TRUE", "true", 1, "NO", False, None):
+            self.assertFalse(self.allowed(dict(row, kev=bogus)), repr(bogus))
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+        import generate_dashboard_feeds as feeds  # noqa: E402
+        self.assertTrue(feeds._kev_flag(row))
+        self.assertIn(str(row["kev"]).upper(), ("YES", "TRUE", "1"))  # threat_priority_key's KEV test
+
     def test_host_scheme_path_and_identity_spoofing(self):
         prefix = policy.CISA_KEV_CATALOGUE_URL
         for url in ("https://www.cisa.gov.evil.invalid/known-exploited-vulnerabilities-catalog?field_cve=" + CVE,
