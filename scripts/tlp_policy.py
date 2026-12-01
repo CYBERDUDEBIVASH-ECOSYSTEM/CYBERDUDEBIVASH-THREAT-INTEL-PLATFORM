@@ -223,8 +223,10 @@ def _nvd_metadata_projection(item: Dict[str, Any]) -> bool:
             or type(item["ioc_count"]) is not int or item["ioc_count"] != 0
             or item["kev_status"] != "unverified"
             or item["vuln_status"] not in ("Received", "Awaiting Analysis", "Deferred", "Analyzed", "Modified", "Undergoing Analysis")
-            or any(item[k] is not None for k in ("risk_score", "severity", "epss_score"))):
+            or any(item[k] is not None for k in ("risk_score", "epss_score"))):
         return False
+    # `severity` may only be the platform's own CVSS v3 band of a VERIFIED score (see the scored branch
+    # below and severity_epss_truth.truthful_severity); an unscored/unverified row stays unrated.
     try:
         if not all(isinstance(item[k], str) and "T" in item[k] for k in
                    ("published_at", "retrieval_timestamp", "source_modified_at")):
@@ -238,7 +240,7 @@ def _nvd_metadata_projection(item: Dict[str, Any]) -> bool:
         return False
     score = item["cvss_score"]
     if score is None:
-        return (item["metric_validation"] == "METRIC_REVIEW_REQUIRED"
+        return (item["metric_validation"] == "METRIC_REVIEW_REQUIRED" and item["severity"] is None
                 and all(item[k] is None for k in ("cvss_version", "cvss_vector", "cvss_severity")))
     if type(score) not in (int, float) or not 0 <= score <= 10 or not math.isfinite(score):
         return False
@@ -252,9 +254,13 @@ def _nvd_metadata_projection(item: Dict[str, Any]) -> bool:
     metrics = dict(p.split(":", 1) for p in parts[1:] if ":" in p)
     allowed = {"AV": "NALP", "AC": "LH", "PR": "NLH", "UI": "NR",
                "S": "UC", "C": "NLH", "I": "NLH", "A": "NLH"}
+    # severity: unset (legacy projections) or exactly the CVSS v3 band; a 0.0 score has no band (matches
+    # severity_epss_truth.cvss_rating). Anything else -- promotion, other casing, other types -- is denied.
+    published_band = None if score == 0 else band
     return (set(metrics) == set(allowed) and all(len(v) == 1 and v in allowed[k] for k, v in metrics.items())
             and item["cvss_version"] == "3.1" and item["cvss_severity"] == band
-            and item["metric_validation"] == "CVSS31_ARITHMETIC_VERIFIED")
+            and item["metric_validation"] == "CVSS31_ARITHMETIC_VERIFIED"
+            and (item["severity"] is None or (isinstance(item["severity"], str) and item["severity"] == published_band)))
 
 
 # ---------------------------------------------------------------------------------------------
