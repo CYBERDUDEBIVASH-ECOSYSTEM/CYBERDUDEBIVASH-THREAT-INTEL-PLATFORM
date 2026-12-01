@@ -163,6 +163,16 @@ class ScopedCisaKevPolicyTests(unittest.TestCase):
         out = policy.materialize_nvd_public_classification(nvd.projection(), BOTH)
         self.assertEqual((out["tlp"], out["tlp_assignment"]), ("TLP:CLEAR", "policy_first_party_public_source"))
 
+    def test_repo_policy_file_authorizes_exactly_the_two_scoped_projections(self):
+        loaded = policy.load_policy()  # the real config/tlp_publication_policy.json
+        self.assertEqual(loaded["first_party_public_sources"], [NVD_ENTRY, CISA_ENTRY])
+        self.assertIs(loaded["legacy_white_treated_as_clear"], False)
+        self.assertTrue(self.allowed(projection(), loaded))
+        # unlabelled third-party content from the same hosts stays quarantined
+        for url in ("https://www.cisa.gov/news-events/alerts/x", "https://nvd.nist.gov/other"):
+            self.assertFalse(self.allowed({"source": "CISA KEV", "source_url": url, "title": "t"}, loaded))
+        self.assertFalse(self.allowed({"source": "rss", "source_url": "https://example.org/a"}, loaded))
+
     def test_identity_is_deterministic_and_namespaced(self):
         self.assertEqual(policy.cisa_kev_identity(CVE), policy.cisa_kev_identity(CVE))
         self.assertNotEqual(policy.cisa_kev_identity(CVE), policy.cisa_kev_identity("CVE-2026-00002"))
