@@ -193,6 +193,21 @@ def _get_effective_severity(item):
     return s
 
 
+def _kev_flag(item):
+    """True when the item carries an affirmative KEV signal.
+
+    kev_present / kev keep their historical truthiness. kev_status is a tri-state
+    in the scoped NVD metadata projection ("unverified"): a non-empty string is
+    NOT evidence of CISA KEV membership, so only True or "confirmed" count.
+    """
+    if item.get("kev_present") or item.get("kev"):
+        return True
+    status = item.get("kev_status")
+    if isinstance(status, str):
+        return status.strip().lower() == "confirmed"
+    return bool(status)
+
+
 def compute_stats(items):
     sev = Counter()
     total_risk = 0.0
@@ -208,7 +223,7 @@ def compute_stats(items):
         # GOVERNANCE: use the ioc_count from source; never zero it ourselves
         total_iocs += int(item.get("ioc_count") or 0)
         # v184.0 G4 FIX: read KEV from all possible field names
-        if item.get("kev_present") or item.get("kev") or item.get("kev_status"):
+        if _kev_flag(item):
             kev_count += 1
         pub = str(item.get("published_at") or item.get("published") or "")
         if pub > latest_sync:
@@ -304,7 +319,7 @@ def build_apex(items, stats):
                 "cve_ids":     item.get("cve_ids", []),
                 "ioc_count":   item.get("ioc_count", 0),
                 # v184.0 G4 FIX: read KEV from all field names for cross-source consistency
-                "kev_present": bool(item.get("kev_present") or item.get("kev") or item.get("kev_status")),
+                "kev_present": _kev_flag(item),
                 "tags":        item.get("tags", [])[:6],
                 "epss_score":  item.get("epss_score"),
                 "attck_techniques": item.get("attck_techniques", item.get("tags", []))[:4],
