@@ -32,26 +32,32 @@
 name: Intel Freshness Guard v201.0
 
 on:
-  schedule:
-    - cron: '7,37 * * * *'
+  # LEAN CI-ONLY PROFILE (owner decision 2026-12-02): this workflow is MANUAL-ONLY.
+  # Its automatic triggers were removed to (a) cut GitHub Actions usage that preceded two account-level
+  # disablements, (b) avoid a second writer next to the local automation factory, and (c) keep the product
+  # runtime off Actions. The removed triggers are kept below as comments; see
+  # docs/ops/ACTIONS_LEAN_PROFILE_AND_FACTORY_TAKEOVER.md. Re-enabling needs a reviewed change to
+  # tests/test_actions_lean_profile.py.
+  # schedule:
+  #   - cron: '7,37 * * * *'
+  # workflow_run:
+  #   workflows:
+  #     - "SENTINEL APEX Enterprise Governance v201.0"
+  #     - "SENTINEL APEX -- Enterprise Alert Monitor v201.0"
+  #     - "Pipeline Staleness Monitor v201.0"
+  #     - "SENTINEL APEX -- Self-Healing Engine v201.0"
+  #     - "CDB Platform Status Monitor v201.0"
+  #     - "SENTINEL APEX — Dashboard Feeds Sync v201.0"
+  #     - "SENTINEL APEX Enterprise Intelligence Quality v201.0"
+  #     - "SENTINEL APEX — Engine Smoke Evidence v201.0"
+  #     - "CDB Multi-Source Intelligence Enrichment v201.0"
+  #     - "UI File Guardian — SENTINEL APEX Card System v201.0"
+  #     - "CDB Sentinel APEX -- Precognition Engine v201.0"
+  #     - "SENTINEL APEX — Generate & Sync AI Tracker v201.0"
+  #     - "SLA Heartbeat v201.0"
+  #   types: [completed]
+  #   branches: [main]
   workflow_dispatch: {}
-  workflow_run:
-    workflows:
-      - "SENTINEL APEX Enterprise Governance v201.0"
-      - "SENTINEL APEX -- Enterprise Alert Monitor v201.0"
-      - "Pipeline Staleness Monitor v201.0"
-      - "SENTINEL APEX -- Self-Healing Engine v201.0"
-      - "CDB Platform Status Monitor v201.0"
-      - "SENTINEL APEX — Dashboard Feeds Sync v201.0"
-      - "SENTINEL APEX Enterprise Intelligence Quality v201.0"
-      - "SENTINEL APEX — Engine Smoke Evidence v201.0"
-      - "CDB Multi-Source Intelligence Enrichment v201.0"
-      - "UI File Guardian — SENTINEL APEX Card System v201.0"
-      - "CDB Sentinel APEX -- Precognition Engine v201.0"
-      - "SENTINEL APEX — Generate & Sync AI Tracker v201.0"
-      - "SLA Heartbeat v201.0"
-    types: [completed]
-    branches: [main]
 
 concurrency:
   group: intel-freshness-guard

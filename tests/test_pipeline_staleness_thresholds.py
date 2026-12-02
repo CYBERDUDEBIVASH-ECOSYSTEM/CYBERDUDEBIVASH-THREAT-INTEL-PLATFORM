@@ -116,7 +116,18 @@ def max_gap_hours_for_workflow(workflow_file: str) -> float:
     doc = yaml.safe_load(path.read_text(encoding="utf-8"))
     on_block = doc.get(True, doc.get("on"))  # PyYAML parses bare `on:` as bool True
     schedules = (on_block or {}).get("schedule") or []
+    if not schedules and set(on_block or {}) == {"workflow_dispatch"}:
+        # Lean CI-only profile (2026-12-02): manual-only workflows have no cadence to validate.
+        return None
+    return max_gap_hours_for_schedules(schedules, workflow_file)
 
+
+def max_gap_hours_for_crons(crons) -> float:
+    """Same analysis for literal cron strings (used to test the parser on the historical cadences)."""
+    return max_gap_hours_for_schedules([{"cron": c} for c in crons], "<literal>")
+
+
+def max_gap_hours_for_schedules(schedules, workflow_file: str) -> float:
     fire_minutes: set[int] = set()
     step_gaps: list[float] = []
     for entry in schedules:
@@ -148,6 +159,8 @@ class TestPipelineStalenessThresholds(unittest.TestCase):
                 continue  # deliberately exempt (push-triggered, not scheduled)
 
             max_gap = max_gap_hours_for_workflow(wf["file"])
+            if max_gap is None:
+                continue  # manual-only in the lean profile: no scheduled cadence to protect
             required = max_gap * SAFETY_FACTOR
             self.assertGreaterEqual(
                 wf["max_age_hours"], required,
@@ -172,10 +185,11 @@ class TestPipelineStalenessThresholds(unittest.TestCase):
         """Sanity check on the parser itself, independent of the thresholds
         it is about to judge: both incident workflows share the exact cron
         this test's own analysis is built on."""
-        self.assertEqual(max_gap_hours_for_workflow("status-monitor.yml"), 8.0)
-        # P0 2026-09-26: sentinel-blogger moved to every 4h ('17 */4 * * *')
-        # to meet the 6h public freshness contract (repo is public: free runners).
-        self.assertEqual(max_gap_hours_for_workflow("sentinel-apex.yml"), 4.0)
+        # These workflows are manual-only since the lean profile (2026-12-02), so the parser is exercised on
+        # their historical cron strings instead of on the workflow files.
+        self.assertEqual(max_gap_hours_for_crons(["0 0,8,16 * * *"]), 8.0)      # status-monitor (historical)
+        # P0 2026-09-26: sentinel-blogger moved to every 4h ('17 */4 * * *') to meet the 6h public freshness contract.
+        self.assertEqual(max_gap_hours_for_crons(["17 */4 * * *"]), 4.0)         # sentinel-apex (historical)
 
 
 class TestMixedMinuteCronEntries(unittest.TestCase):
@@ -230,8 +244,8 @@ class TestStepCronEntries(unittest.TestCase):
         self.assertIsNone(_step_cron_gap_hours("0 0,8,16 * * *"))
 
     def test_sovereign_and_genesis_recognised_as_step_cron(self):
-        self.assertEqual(max_gap_hours_for_workflow("sovereign-platform.yml"), 6.0)
-        self.assertEqual(max_gap_hours_for_workflow("genesis-powerhouse.yml"), 6.0)
+        self.assertEqual(max_gap_hours_for_crons(["15 */6 * * *"]), 6.0)         # sovereign-platform (historical)
+        self.assertEqual(max_gap_hours_for_crons(["45 */6 * * *"]), 6.0)         # genesis-powerhouse (historical)
 
 
 if __name__ == "__main__":
