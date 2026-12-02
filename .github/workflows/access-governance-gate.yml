@@ -6,11 +6,12 @@
 
 name: Access Governance Gate v201.0
 
+# CONSOLIDATED (Actions strict profile v2, PR 4): this gate is a REUSABLE workflow called by .github/workflows/ci.yml
+# (path-routed by config/ci_gates.json). Removed here: the push/pull_request triggers and the workflow-level `concurrency`
+# (inside a called workflow `github.workflow` is the caller's name, so a per-gate group would collide with the other gates).
+# Do not re-add push/pull_request triggers or workflow-level concurrency; manual runs use workflow_dispatch where present.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
     inputs:
       strict:
@@ -21,10 +22,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: access-governance-${{ github.ref }}
-  cancel-in-progress: true
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true

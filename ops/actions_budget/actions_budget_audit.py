@@ -65,6 +65,7 @@ METRICS = (
     "automatic_workflows_with_secrets",
     "automatic_chains",
     "automatic_recon_keyword",
+    "invoked_with_concurrency",
 )
 
 _NAMES = {
@@ -167,7 +168,12 @@ def load_workflows(directory: Path) -> list:
 
 
 def _is_automatic(wf: dict) -> bool:
-    return any(t in wf["on"] for t in AUTOMATIC)
+    """Triggered by an event on its own. A `workflow_call`-only workflow runs inside its caller's run (one run, not two)."""
+    return any(t in wf["on"] for t in AUTOMATIC if t != "workflow_call")
+
+
+def _is_invoked(wf: dict) -> bool:
+    return "workflow_call" in wf["on"]
 
 
 def _runs_on_pr(wf: dict) -> bool:
@@ -206,7 +212,14 @@ def _has_concurrency(wf: dict) -> bool:
 
 
 def _secret_names(wf: dict) -> set:
-    return {n for n in SECRET_RE.findall(wf["text"]) if n.upper() != "GITHUB_TOKEN"}
+    """Secrets a workflow CONSUMES. A caller that only forwards named secrets to a reusable workflow (`jobs.<id>.secrets`
+    on a `uses:` job) is not counted: the consumer is the callee, which is counted on its own."""
+    names: set = set()
+    names.update(SECRET_RE.findall(json.dumps({k: v for k, v in wf["doc"].items() if k != "jobs"}, default=str)))
+    for job in _jobs(wf).values():
+        scan = {k: v for k, v in job.items() if not ("uses" in job and k == "secrets")}
+        names.update(SECRET_RE.findall(json.dumps(scan, default=str)))
+    return {n for n in names if n.upper() != "GITHUB_TOKEN"}
 
 
 def _timeout_minutes(value):
@@ -249,8 +262,11 @@ def measure(workflows: list, model: dict) -> tuple:
             m["runs_per_pr_commit"] += 1
         if _runs_on_main_push(wf):
             m["runs_per_main_push"] += 1
-        if _is_automatic(wf):
-            if not _has_concurrency(wf):
+        if _is_invoked(wf) and ("concurrency" in wf["doc"] or any("concurrency" in j for j in _jobs(wf).values())):
+            # Inside a reusable workflow `github.workflow` is the CALLER's name, so a per-gate group collides with its siblings.
+            m["invoked_with_concurrency"] += 1
+        if _is_automatic(wf) or _is_invoked(wf):
+            if _is_automatic(wf) and not _has_concurrency(wf):
                 m["automatic_without_concurrency"] += 1
             for jid, job in _jobs(wf).items():
                 if "uses" in job:       # reusable-workflow call: limits live in the callee

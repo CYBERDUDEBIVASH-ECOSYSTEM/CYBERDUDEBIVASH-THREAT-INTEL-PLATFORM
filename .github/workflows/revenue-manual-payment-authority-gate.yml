@@ -1,28 +1,12 @@
 name: Revenue Manual Payment Authority Gate v201.0
 
+# CONSOLIDATED (Actions strict profile v2, PR 4): this gate is a REUSABLE workflow called by .github/workflows/ci.yml
+# (path-routed by config/ci_gates.json). Removed here: the push/pull_request triggers and the workflow-level `concurrency`
+# (inside a called workflow `github.workflow` is the caller's name, so a per-gate group would collide with the other gates).
+# Do not re-add push/pull_request triggers or workflow-level concurrency; manual runs use workflow_dispatch where present.
 on:
-  pull_request:
-    paths:
-      - 'workers/revenue-engine/src/**'
-      - 'workers/revenue-engine/scripts/**'
-      - '.github/workflows/deploy-revenue-engine.yml'
-      - 'workers/revenue-engine/wrangler.toml'
-      - '.github/workflows/revenue-manual-payment-authority-gate.yml'
-      - 'docs/REVENUE_OPERATOR_IDENTITY_P0_20261103.md'
-  push:
-    branches: [main]
-    paths:
-      - 'workers/revenue-engine/src/**'
-      - 'workers/revenue-engine/scripts/**'
-      - '.github/workflows/deploy-revenue-engine.yml'
-      - 'workers/revenue-engine/wrangler.toml'
-      - '.github/workflows/revenue-manual-payment-authority-gate.yml'
-      - 'docs/REVENUE_OPERATOR_IDENTITY_P0_20261103.md'
+  workflow_call:
   workflow_dispatch:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

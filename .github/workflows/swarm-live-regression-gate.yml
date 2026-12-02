@@ -17,28 +17,16 @@
 
 name: Swarm Live Regression Gate v201.0
 
+# CONSOLIDATED (Actions strict profile v2, PR 4): this gate is a REUSABLE workflow called by .github/workflows/ci.yml
+# (path-routed by config/ci_gates.json). Removed here: the push/pull_request triggers and the workflow-level `concurrency`
+# (inside a called workflow `github.workflow` is the caller's name, so a per-gate group would collide with the other gates).
+# Do not re-add push/pull_request triggers or workflow-level concurrency; manual runs use workflow_dispatch where present.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'workers/swarm-live/**'
-      - '.github/workflows/swarm-live-regression-gate.yml'
-  pull_request:
-    branches: [main]
-    paths:
-      - 'workers/swarm-live/**'
-      - '.github/workflows/swarm-live-regression-gate.yml'
-      - '.github/workflows/deploy-swarm-live.yml'
-      - '.github/workflows/swarm-v4470-authenticated-e2e-cert.yml'
-      - 'tests/p0-swarm-manual-production-authority.test.mjs'
+  workflow_call:
   workflow_dispatch: {}
 
 permissions:
   contents: read
-
-concurrency:
-  group: swarm-live-regression-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   swarm-live-tests:

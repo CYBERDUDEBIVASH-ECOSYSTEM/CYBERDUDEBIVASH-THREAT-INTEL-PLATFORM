@@ -56,6 +56,9 @@ AUTOMATIC_ALLOWED = {
     "sbom-generation.yml", "repository-integrity-check.yml", "platform-build-deploy.yml",
     "sentinel-branding-check.yml", "revenue-manual-payment-authority-gate.yml",
     "pages-fast-publish.yml", "post-deploy-validation.yml",
+    # ci.yml is the ONE automatic CI workflow (strict profile v2 PR 4). It calls the nine path-routed gates above as reusable
+    # workflows (their own push/pull_request triggers were removed); tests/test_ci_consolidation.py enforces the wiring.
+    "ci.yml",
     # revenue-orchestrator keeps only its repository_dispatch trigger (schedule removed, strict profile v2 PR 2)
     "revenue-orchestrator.yml",
     # inert: workflow_run targets that only fire when another (manual-only) workflow runs

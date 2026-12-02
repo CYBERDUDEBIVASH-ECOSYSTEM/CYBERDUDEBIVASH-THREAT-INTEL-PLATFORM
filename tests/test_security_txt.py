@@ -98,12 +98,13 @@ def test_dist_ships_both_locations():
 
 
 def test_regression_gate_runs_this_suite_on_security_txt_changes():
-    wf = yaml.safe_load((REPO / ".github" / "workflows" / "intel-gateway-regression-gate.yml").read_text(encoding="utf-8"))
-    on = wf.get("on") or wf.get(True)
+    import json
+    # Path routing moved to config/ci_gates.json when the gates were consolidated into ci.yml (strict profile v2, PR 4).
+    gate = json.loads((REPO / "config" / "ci_gates.json").read_text(encoding="utf-8"))["gates"]["intel_gateway_regression"]
     # Pull requests to main run the gate unconditionally (required-check
     # readiness, 2026-10-02): no path filter can skip this suite there.
-    assert "paths" not in on["pull_request"] and "paths-ignore" not in on["pull_request"]
-    paths = on["push"]["paths"]
+    assert gate["pull_request"]["paths"] is None
+    paths = gate["push"]["paths"]
     for p in ("security.txt", ".well-known/**", "scripts/security_txt_validator.py"):
         assert p in paths, f"push paths must include {p}"
     assert "tests/test_security_txt.py" in (REPO / ".github" / "workflows" / "intel-gateway-regression-gate.yml").read_text(encoding="utf-8")

@@ -1,0 +1,221 @@
+{
+  "schema_version": 1,
+  "description": "Path routing for the consolidated CI workflow (.github/workflows/ci.yml). Each gate is a reusable workflow that ci.yml calls only when a changed file matches its paths for the triggering event. `paths: null` = every change; an absent event = the gate never runs on that event. The lists were extracted verbatim from each gate's original `pull_request`/`push` filters (GitHub path-filter syntax: ** crosses directories, * does not). Edit through a reviewed PR; the ratchet tests fail if routing and workflows disagree.",
+  "always_run_paths": [
+    ".github/workflows/ci.yml",
+    "config/ci_gates.json",
+    "ops/ci/**"
+  ],
+  "gates": {
+    "access_governance": {
+      "workflow": "access-governance-gate.yml",
+      "pull_request": {
+        "paths": null
+      },
+      "push": {
+        "paths": null
+      }
+    },
+    "gateway_js_sast": {
+      "workflow": "gateway-js-sast-gate.yml",
+      "pull_request": {
+        "paths": null
+      },
+      "push": {
+        "paths": [
+          "workers/intel-gateway/src/**",
+          "scripts/ci_gateway_js_sast.py",
+          "tests/test_gateway_js_sast_gate.py",
+          ".github/workflows/gateway-js-sast-gate.yml"
+        ]
+      }
+    },
+    "intel_gateway_regression": {
+      "workflow": "intel-gateway-regression-gate.yml",
+      "pull_request": {
+        "paths": null
+      },
+      "push": {
+        "paths": [
+          "workers/intel-gateway/src/**",
+          "scripts/**",
+          "tests/**",
+          ".github/workflows/intel-gateway-regression-gate.yml",
+          ".github/workflows/deploy-revenue-engine.yml",
+          "workers/intel-gateway/scripts/watchdog-negative-controls.mjs",
+          "config/ai-threat-feed-catalog.json",
+          "workers/intel-gateway/scripts/dashboard-negative-controls.mjs",
+          "workers/revenue-engine/scripts/billing-negative-controls.mjs",
+          "workers/revenue-engine/src/**",
+          "revenue-crm/schema.sql",
+          "js/sentinel-live-feeds.js",
+          "js/apex-dashboard-snapshot.js",
+          "service-worker.js",
+          "deploy/cyber-watchdog/**",
+          "deploy/billing-canary/**",
+          "index.html",
+          "cyber-watchdog.html",
+          "css/apex-design-tokens.css",
+          "css/homepage-design-system.css",
+          "js/homepage-dashboard-engine.js",
+          "scripts/homepage_source.py",
+          "security.txt",
+          ".well-known/**",
+          "scripts/security_txt_validator.py",
+          "*.html",
+          "blog/**",
+          "sitemap*.xml",
+          "favicon.ico",
+          "dashboard/**",
+          ".github/workflows/sla-heartbeat.yml",
+          "scripts/build_dist_artifact.py",
+          "js/apex-status-model.js",
+          "js/card_renderer.js",
+          "js/api_adapter.js",
+          "js/__tests__/**",
+          "data/attck/**",
+          "MSSP_PARTNER_PROGRAM.md",
+          "mssp.html",
+          "docs/MSSP_TENANT_IDENTITY_V185.md",
+          "workers/revenue-engine/src/**",
+          "*.html",
+          "MSSP_OPERATIONAL_RUNBOOK.md",
+          "mssp-onboarding-kit/**",
+          "config/commercial-contract.json",
+          "VERSION",
+          "README.md",
+          "config/evidence-register.json",
+          "config/platform-evidence.json",
+          "customer/**"
+        ]
+      }
+    },
+    "p0_eicc_premerge": {
+      "workflow": "p0-eicc-premerge-gate.yml",
+      "pull_request": {
+        "paths": [
+          "index.html",
+          "js/metric-normalize.js",
+          "js/homepage-dashboard-engine.js",
+          "js/apex-dashboard-snapshot.js",
+          "js/sentinel-live-feeds.js",
+          "render-test/verify_eicc_zero_fabrication_states.js",
+          "tests/test_homepage_live_status_truth_p0.py",
+          ".github/workflows/p0-eicc-premerge-gate.yml"
+        ]
+      }
+    },
+    "r2_finops_regression": {
+      "workflow": "r2-finops-regression-gate.yml",
+      "pull_request": {
+        "paths": null
+      },
+      "push": {
+        "paths": [
+          "scripts/r2_upload.py",
+          "scripts/tlp_public_boundary.py",
+          "tests/test_p0_worker_tlp_publication_parity.py",
+          "tests/test_p0_721_public_boundary.py",
+          "scripts/r2_resync_manifests.py",
+          "scripts/p0_r2_public_feed_diagnostic.mjs",
+          "tests/test_p0_r2_resync_worker_preflight.py",
+          "scripts/r2_cost_guard.py",
+          "scripts/r2_report_publisher.py",
+          "scripts/r2_reports_verifier.py",
+          "scripts/r2_reports_purge.py",
+          "scripts/r2_lifecycle_manager.py",
+          "config/r2_lifecycle_policy.json",
+          "config/cloudflare_pre_revenue_guard.json",
+          "config/cloudflare_shared_account_zero_overage.json",
+          "ops/cloudflare_shared_account_release_gate.py",
+          "tests/test_cloudflare_shared_account_release_gate.py",
+          "workers/intel-gateway/wrangler.toml",
+          "tests/test_cloudflare_pre_revenue_guard.py",
+          "scripts/cloudflare_workload_guard.py",
+          "config/cloudflare_worker_workload_baseline.json",
+          "tests/test_cloudflare_workload_guard.py",
+          "workers/**/wrangler.*",
+          "scripts/r2_state_sync.py",
+          "scripts/backup_r2.py",
+          "scripts/backup_kv_to_r2.py",
+          "scripts/cloudflare_metered_backup_guard.py",
+          "tests/test_cloudflare_metered_backup_guard.py",
+          "agent/backup/backup_engine.py",
+          "scripts/p0_r2_stix_manifest_diagnostic.py",
+          ".github/workflows/generate-and-sync.yml",
+          ".github/workflows/sentinel-apex.yml",
+          ".github/workflows/automated-backup.yml",
+          "tests/test_r2_*.py",
+          "tests/test_backup_*.py",
+          "tests/test_p0_r2_stix_manifest_diagnostic_read_only.py",
+          "tests/test_p0_paid_pro_final_r2_parity.py"
+        ]
+      }
+    },
+    "report_generator_regression": {
+      "workflow": "report-generator-regression-gate.yml",
+      "pull_request": {
+        "paths": null
+      },
+      "push": {
+        "paths": null
+      }
+    },
+    "revenue_manual_payment_authority": {
+      "workflow": "revenue-manual-payment-authority-gate.yml",
+      "pull_request": {
+        "paths": [
+          "workers/revenue-engine/src/**",
+          "workers/revenue-engine/scripts/**",
+          ".github/workflows/deploy-revenue-engine.yml",
+          "workers/revenue-engine/wrangler.toml",
+          ".github/workflows/revenue-manual-payment-authority-gate.yml",
+          "docs/REVENUE_OPERATOR_IDENTITY_P0_20261103.md"
+        ]
+      },
+      "push": {
+        "paths": [
+          "workers/revenue-engine/src/**",
+          "workers/revenue-engine/scripts/**",
+          ".github/workflows/deploy-revenue-engine.yml",
+          "workers/revenue-engine/wrangler.toml",
+          ".github/workflows/revenue-manual-payment-authority-gate.yml",
+          "docs/REVENUE_OPERATOR_IDENTITY_P0_20261103.md"
+        ]
+      }
+    },
+    "sentinel_branding": {
+      "workflow": "sentinel-branding-check.yml",
+      "pull_request": {
+        "paths": [
+          "scripts/sentinel-branding.cjs",
+          "scripts/sentinel-branding.test.cjs",
+          "scripts/build_dist_artifact.py",
+          "llms.txt",
+          "llms-full.txt",
+          "manifest.json",
+          "platform/frontend/src/app/layout.tsx",
+          ".github/workflows/sentinel-branding-check.yml"
+        ]
+      }
+    },
+    "swarm_live_regression": {
+      "workflow": "swarm-live-regression-gate.yml",
+      "pull_request": {
+        "paths": [
+          "workers/swarm-live/**",
+          ".github/workflows/swarm-live-regression-gate.yml",
+          ".github/workflows/deploy-swarm-live.yml",
+          ".github/workflows/swarm-v4470-authenticated-e2e-cert.yml",
+          "tests/p0-swarm-manual-production-authority.test.mjs"
+        ]
+      },
+      "push": {
+        "paths": [
+          "workers/swarm-live/**",
+          ".github/workflows/swarm-live-regression-gate.yml"
+        ]
+      }
+    }
+  }
+}

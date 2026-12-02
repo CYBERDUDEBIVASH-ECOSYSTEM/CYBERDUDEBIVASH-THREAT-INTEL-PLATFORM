@@ -103,15 +103,29 @@ Result: scheduled runs/day 8.0 -> about 0.43. Converted workflows keep `workflow
   scheduled-task registration already running the fast lane picks the job up from `config/factory/jobs.json`. Until Actions is
   reinstated the guard reports the historical count or a single "unavailable" warning.
 
-### PR 4: consolidate the 12 PR gates (needs two facts from the owner)
+### PR 4: one consolidated CI workflow, day-one allowlist, migration runbook (this change)
 
-One required CI workflow with changed-path logic inside it, `cancel-in-progress`, short timeouts and skipped drafts. Target:
-<= 2 runs per PR commit and per push to `main`. Before it can be written safely I need: (1) the **branch protection required-check
-names** on `main` (consolidation renames them), and (2) **how the static site is deployed** (Cloudflare Pages Git integration or an
-Actions workflow), because `pages-fast-publish` and `platform-build-deploy` are deploys, not gates. Also note the gate
-`frontend-integrity-sync` commits to the PR branch (a bot that pushes commits), which the strict profile wants removed.
-Actions is disabled, so no consolidated workflow can be exercised on GitHub before the transfer; PR 4 therefore ships with a local
-runner that executes each gate's commands before the first real run.
+* `.github/workflows/ci.yml` is the ONE automatic gate workflow. A router (`ops/ci/route_gates.py`, `config/ci_gates.json`, fail-open) calls the
+  nine read-only gates as reusable workflows only when their original path filters match. The gates keep their own files and logic (nothing
+  is copied) but lose their `push`/`pull_request` triggers and workflow-level `concurrency` (inside a called workflow `github.workflow` is the
+  caller's name, so per-gate groups would collide and cancel each other). Drafts are skipped; `ready_for_review` runs the gates once. `CI result`
+  is the single check to require in branch protection.
+* Measured: runs per PR commit **12 -> 4**, per push to `main` **14 -> 8**, worst-case runs/day **324 -> 128**. Not yet at the mandate (2 / 2 / 60):
+  `frontend-integrity-sync` (it commits to PR branches), `sast-security-scan`, `platform-build-deploy`, and the main-push triggers of
+  `pages-fast-publish`, `sbom-generation`, `repository-integrity-check`, `malware-customer-benchmark` remain (PR 5).
+* `ops/actions_budget/apply_actions_profile.py` brings a freshly created or transferred repository into the profile on day one (dry-run by
+  default; `--apply` disables every automatic workflow not in `automatic_allowlist`). `docs/ops/NEW_REPO_MIGRATION_RUNBOOK.md` is the cutover plan.
+* Validation without a GitHub run: `actionlint` is clean on `ci.yml` and every gate, and `tests/test_ci_consolidation.py` asserts the wiring,
+  least-privilege permissions, secrets declared where consumed, pinned actions and frozen routing. The first real execution happens on the new
+  repository, which is why step 10 of the runbook is a manual run before anything depends on it.
+* Facts established from the repository and live responses: the ruleset on `main` requires no status checks and no reviews; the static site is
+  GitHub Pages (`gh-pages`, `CNAME`) behind Cloudflare and has not been deployed since 2026-11-26.
+
+### PR 5: remaining fan-out (needs the owner's call on two workflows)
+
+Fold `sast-security-scan` and `frontend-integrity-sync` (convert its bot commit to a check plus a local regeneration command) into `ci.yml`, move
+the `push`-to-main triggers of the weekly-hygiene workflows to schedule only, and make `malware-customer-benchmark` manual. Target: <= 2 runs per
+PR commit and per push to `main`.
 
 ### Operating discipline (applies to people and agents)
 

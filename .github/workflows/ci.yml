@@ -1,0 +1,142 @@
+# =============================================================================
+# CI -- the ONE automatic gate workflow (Actions strict profile v2, PR 4)
+# =============================================================================
+# Replaces nine separate gate workflows that each fired on every pull-request commit and push to main.
+# This single run routes the change (ops/ci/route_gates.py + config/ci_gates.json, fail-open) and calls only the
+# reusable gate workflows whose original path filters match. Each gate keeps its own file and logic
+# (.github/workflows/<gate>.yml, now `workflow_call` + `workflow_dispatch`); nothing was copied.
+#
+# Rules this file must keep (tests/test_ci_consolidation.py enforces them):
+#   * the gates carry NO push/pull_request trigger and NO workflow-level `concurrency` of their own (inside a reusable
+#     workflow `github.workflow` is the CALLER's name, so per-gate groups would collide and cancel each other);
+#   * secrets are passed by name, never `secrets: inherit`; permissions stay `contents: read`;
+#   * draft pull requests are skipped (the run is created, no job executes); `ready_for_review` runs the gates once.
+# Branch protection (destination repository): require the single check "CI result".
+# Manual run: Actions -> CI -> Run workflow (runs every gate).
+# =============================================================================
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Route changed paths
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      access_governance: ${{ steps.route.outputs.access_governance }}
+      gateway_js_sast: ${{ steps.route.outputs.gateway_js_sast }}
+      intel_gateway_regression: ${{ steps.route.outputs.intel_gateway_regression }}
+      p0_eicc_premerge: ${{ steps.route.outputs.p0_eicc_premerge }}
+      r2_finops_regression: ${{ steps.route.outputs.r2_finops_regression }}
+      report_generator_regression: ${{ steps.route.outputs.report_generator_regression }}
+      revenue_manual_payment_authority: ${{ steps.route.outputs.revenue_manual_payment_authority }}
+      sentinel_branding: ${{ steps.route.outputs.sentinel_branding }}
+      swarm_live_regression: ${{ steps.route.outputs.swarm_live_regression }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Fetch the base commit (tree only)
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: git fetch --no-tags --depth=1 origin "$BASE_SHA" || echo "base commit unavailable; the router will fail open"
+      - name: Route
+        id: route
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python3 ops/ci/route_gates.py --event "$EVENT" --base "$BASE_SHA" --head "$HEAD_SHA" --github-output "$GITHUB_OUTPUT"
+
+  access_governance:
+    name: Access Governance Gate
+    needs: changes
+    if: needs.changes.outputs.access_governance == 'true'
+    uses: ./.github/workflows/access-governance-gate.yml
+
+  gateway_js_sast:
+    name: Gateway JavaScript SAST Gate
+    needs: changes
+    if: needs.changes.outputs.gateway_js_sast == 'true'
+    uses: ./.github/workflows/gateway-js-sast-gate.yml
+
+  intel_gateway_regression:
+    name: Intel Gateway Regression Gate
+    needs: changes
+    if: needs.changes.outputs.intel_gateway_regression == 'true'
+    uses: ./.github/workflows/intel-gateway-regression-gate.yml
+
+  p0_eicc_premerge:
+    name: P0 EICC Premerge Browser Gate
+    needs: changes
+    if: needs.changes.outputs.p0_eicc_premerge == 'true'
+    uses: ./.github/workflows/p0-eicc-premerge-gate.yml
+
+  r2_finops_regression:
+    name: R2 FinOps Regression Gate
+    needs: changes
+    if: needs.changes.outputs.r2_finops_regression == 'true'
+    uses: ./.github/workflows/r2-finops-regression-gate.yml
+    secrets:
+      TELEGRAM_OPS_BOT_TOKEN: ${{ secrets.TELEGRAM_OPS_BOT_TOKEN }}
+      TELEGRAM_OPS_CHAT_ID: ${{ secrets.TELEGRAM_OPS_CHAT_ID }}
+
+  report_generator_regression:
+    name: Report Generator Regression Gate
+    needs: changes
+    if: needs.changes.outputs.report_generator_regression == 'true'
+    uses: ./.github/workflows/report-generator-regression-gate.yml
+
+  revenue_manual_payment_authority:
+    name: Revenue Manual Payment Authority Gate
+    needs: changes
+    if: needs.changes.outputs.revenue_manual_payment_authority == 'true'
+    uses: ./.github/workflows/revenue-manual-payment-authority-gate.yml
+
+  sentinel_branding:
+    name: SENTINEL APEX presentation branding
+    needs: changes
+    if: needs.changes.outputs.sentinel_branding == 'true'
+    uses: ./.github/workflows/sentinel-branding-check.yml
+
+  swarm_live_regression:
+    name: Swarm Live Regression Gate
+    needs: changes
+    if: needs.changes.outputs.swarm_live_regression == 'true'
+    uses: ./.github/workflows/swarm-live-regression-gate.yml
+
+  ci_result:
+    name: CI result
+    if: always()
+    needs: [changes, access_governance, gateway_js_sast, intel_gateway_regression, p0_eicc_premerge, r2_finops_regression, report_generator_regression, revenue_manual_payment_authority, sentinel_branding, swarm_live_regression]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Summarise the gates
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          DRAFT: ${{ github.event.pull_request.draft == true }}
+        run: python3 ops/ci/ci_result.py

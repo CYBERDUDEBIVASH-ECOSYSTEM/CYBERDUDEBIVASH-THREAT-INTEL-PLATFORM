@@ -71,5 +71,7 @@ def test_ci_runs_the_guard_and_negative_controls():
     workflow = (ROOT / ".github/workflows/r2-finops-regression-gate.yml").read_text()
     assert "python scripts/cloudflare_workload_guard.py" in workflow
     assert "tests/test_cloudflare_workload_guard.py" in workflow
-    assert "'workers/**/wrangler.*'" in workflow
+    # Path routing moved to config/ci_gates.json when the gates were consolidated into ci.yml (strict profile v2, PR 4).
+    gate = json.loads((ROOT / "config/ci_gates.json").read_text(encoding="utf-8"))["gates"]["r2_finops_regression"]
+    assert gate["pull_request"]["paths"] is None and "workers/**/wrangler.*" in gate["push"]["paths"]
 

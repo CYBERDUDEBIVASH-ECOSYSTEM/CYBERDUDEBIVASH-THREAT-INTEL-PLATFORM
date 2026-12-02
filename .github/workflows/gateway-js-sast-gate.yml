@@ -5,24 +5,16 @@
 # or bypassing its pre-existing 81-high/high Python remediation backlog.
 name: Gateway JavaScript SAST Gate v201.0
 
+# CONSOLIDATED (Actions strict profile v2, PR 4): this gate is a REUSABLE workflow called by .github/workflows/ci.yml
+# (path-routed by config/ci_gates.json). Removed here: the push/pull_request triggers and the workflow-level `concurrency`
+# (inside a called workflow `github.workflow` is the caller's name, so a per-gate group would collide with the other gates).
+# Do not re-add push/pull_request triggers or workflow-level concurrency; manual runs use workflow_dispatch where present.
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
-    paths:
-      - 'workers/intel-gateway/src/**'
-      - 'scripts/ci_gateway_js_sast.py'
-      - 'tests/test_gateway_js_sast_gate.py'
-      - '.github/workflows/gateway-js-sast-gate.yml'
+  workflow_call:
   workflow_dispatch: {}
 
 permissions:
   contents: read
-
-concurrency:
-  group: gateway-js-sast-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   gateway-js-sast:
