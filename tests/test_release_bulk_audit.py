@@ -92,7 +92,7 @@ def coverage_of(rows):
     }
 
 
-def build_stage(root, mutate=None, kev_nvd_records=True):
+def build_stage(root, mutate=None, kev_nvd_records=True, embed_receipt_hash=True):
     """Write a valid synthetic stage under `root`; return (stage, ctx)."""
     stage = Path(root) / "stage"
     stage.mkdir()
@@ -149,15 +149,19 @@ def build_stage(root, mutate=None, kev_nvd_records=True):
         "files": files,
     }
     receipt.update(ctx.receipt_extra)
-    receipt["receipt_sha256"] = sha(canon(receipt))
-    (stage / "receipt.json").write_bytes(json.dumps(receipt, indent=2).encode("utf-8"))
+    if embed_receipt_hash:
+        receipt["receipt_sha256"] = sha(canon(receipt))
+    raw_receipt = json.dumps(receipt, indent=2).encode("utf-8")
+    (stage / "receipt.json").write_bytes(raw_receipt)
     ctx.receipt = receipt
+    ctx.receipt_digests = {"file_bytes": sha(raw_receipt), "canonical_json": sha(canon(receipt))}
     return stage, ctx
 
 
-def run_audit(stage, baseline=None, expected=N_CUSTOMER, now=NOW, pins=None):
+def run_audit(stage, baseline=None, expected=N_CUSTOMER, now=NOW, pins=None, baseline_canonical=None,
+              expected_receipt_sha=None):
     with mock.patch.dict(audit.PINS, pins or LIVE_PINS, clear=True):
-        return audit.audit(stage, REPO, baseline, expected, now)
+        return audit.audit(stage, REPO, baseline, expected, now, expected_receipt_sha, baseline_canonical)
 
 
 def status(rep):
@@ -171,6 +175,14 @@ def write_baseline(root, extra_ids=()):
     items += [{"id": i, "feed_source": "legacy"} for i in extra_ids]
     p = Path(root) / "baseline.json"
     p.write_bytes(json.dumps({"items": items}).encode("utf-8"))
+    return p
+
+
+def write_baseline_canonical(root, ctx, retained=5, displaced=7):
+    """A published canonical object sharing `retained` ids with the candidate and `displaced` ids it lacks."""
+    ids = [r["id"] for r in ctx.public][:retained] + ["intel--d%015x" % k for k in range(displaced)]
+    p = Path(root) / "baseline-canonical.json"
+    p.write_bytes(json.dumps([{"id": i} for i in ids]).encode("utf-8"))
     return p
 
 
@@ -191,14 +203,14 @@ class Base(unittest.TestCase):
 
 class HappyPath(Base):
     def test_valid_candidate_passes_every_check(self):
-        stage, _ = self.build()
-        rep = run_audit(stage, write_baseline(self.root))
+        stage, ctx = self.build()
+        rep = run_audit(stage, write_baseline(self.root), baseline_canonical=write_baseline_canonical(self.root, ctx))
         bad = {k: v for k, v in status(rep).items() if v != "PASS"}
         self.assertEqual(bad, {}, rep.checks)
         self.assertEqual(rep.verdict(), "BULK_AUDIT_PASS")
         self.assertEqual(rep.exit_code(), 0)
         for expected in ("A03_RECEIPT_FILES", "A04_RECEIPT_SELF_HASH", "A12_ROSTER", "A14_PROJECTION_TLP", "A15_SEVERITY",
-                         "A16_KEV", "A17_NVD_FACTS", "A17B_NVD_CONTENT_HASH", "A18B_ARCHIVE_PRESERVATION",
+                         "A16_KEV", "A17_NVD_FACTS", "A17B_NVD_CONTENT_HASH", "A18B_ARCHIVE_PRESERVATION", "A18C_CUSTOMER_DELTA",
                          "A19_COVERAGE", "A20_FRESHNESS", "A22_MARKINGS_SECRETS"):
             self.assertIn(expected, status(rep))
         self.assertEqual(set(rep.info["object_digests"]), set(audit.OBJECTS))
@@ -274,6 +286,78 @@ class Integrity(Base):
         link = self.root / "link"
         link.symlink_to(stage, target_is_directory=True)
         self.assertFails(run_audit(link), "A01_STAGE_SAFE")
+
+
+class ReceiptDigest(Base):
+    """The 88U receipt file embeds no digest; the generator printed it on the console."""
+
+    def test_missing_digest_is_unverified_and_digests_are_reported(self):
+        stage, ctx = self.build(embed_receipt_hash=False)
+        rep = run_audit(stage)
+        self.assertEqual(status(rep)["A04_RECEIPT_SELF_HASH"], "UNVERIFIED")
+        self.assertEqual(rep.info["receipt_digests"], ctx.receipt_digests)
+
+    def test_printed_digest_of_the_canonical_receipt_passes(self):
+        stage, ctx = self.build(embed_receipt_hash=False)
+        rep = run_audit(stage, expected_receipt_sha=ctx.receipt_digests["canonical_json"])
+        self.assertEqual(status(rep)["A04_RECEIPT_SELF_HASH"], "PASS")
+
+    def test_digest_of_the_file_bytes_passes_too(self):
+        stage, ctx = self.build(embed_receipt_hash=False)
+        rep = run_audit(stage, expected_receipt_sha=ctx.receipt_digests["file_bytes"])
+        self.assertEqual(status(rep)["A04_RECEIPT_SELF_HASH"], "PASS")
+
+    def test_wrong_printed_digest_fails(self):
+        stage, _ = self.build(embed_receipt_hash=False)
+        self.assertFails(run_audit(stage, expected_receipt_sha="0" * 64), "A04_RECEIPT_SELF_HASH")
+
+    def test_tampered_receipt_no_longer_matches_the_printed_digest(self):
+        stage, ctx = self.build(embed_receipt_hash=False)
+        r = json.loads((stage / "receipt.json").read_text())
+        r["result"] = "TAMPERED"
+        (stage / "receipt.json").write_text(json.dumps(r))
+        self.assertFails(run_audit(stage, expected_receipt_sha=ctx.receipt_digests["canonical_json"]), "A04_RECEIPT_SELF_HASH")
+
+    def test_cli_rejects_a_malformed_expected_digest(self):
+        stage, _ = self.build()
+        buf = io.StringIO()
+        with mock.patch.dict(audit.PINS, LIVE_PINS, clear=True), contextlib.redirect_stdout(buf):
+            code = audit.main(["--stage", str(stage), "--repo", str(REPO), "--expected-receipt-sha256", "XYZ"])
+        self.assertEqual(code, 2)
+
+
+class Deltas(Base):
+    def test_customer_delta_numbers(self):
+        stage, ctx = self.build()
+        rep = run_audit(stage, baseline_canonical=write_baseline_canonical(self.root, ctx, retained=5, displaced=7))
+        self.assertEqual(status(rep)["A18C_CUSTOMER_DELTA"], "PASS")
+        self.assertEqual(rep.info["customer_delta"], {
+            "baseline_rows": 12, "candidate_rows": 12, "new_customer_rows": 7, "retained_customer_rows": 5,
+            "displaced_customer_rows": 7})
+
+    def test_customer_slots_must_be_preserved(self):
+        stage, ctx = self.build()
+        rep = run_audit(stage, baseline_canonical=write_baseline_canonical(self.root, ctx, retained=5, displaced=8))
+        self.assertFails(rep, "A18C_CUSTOMER_DELTA")
+
+    def test_customer_delta_is_unverified_without_a_baseline(self):
+        stage, _ = self.build()
+        self.assertEqual(status(run_audit(stage))["A18C_CUSTOMER_DELTA"], "UNVERIFIED")
+
+    def test_archive_delta_breakdown(self):
+        stage, ctx = self.build()
+        rep = run_audit(stage, write_baseline(self.root))
+        d = rep.info["archive_delta"]
+        self.assertEqual((d["baseline_rows"], d["candidate_rows"]), (4, 15))
+        self.assertEqual((d["added_customer_rows"], d["added_archive_only_rows"], d["removed_rows"]), (12, 0, 1))
+        self.assertEqual(d["added_total"], 12)
+
+    def test_archive_only_additions_are_counted_separately(self):
+        def m(c):
+            c.docs["archive"]["items"].append({"id": "intel--e000000000000001", "feed_source": "legacy"})
+        stage, _ = self.build(m)
+        d = run_audit(stage, write_baseline(self.root)).info["archive_delta"]
+        self.assertEqual((d["added_customer_rows"], d["added_archive_only_rows"]), (12, 1))
 
 
 class Content(Base):
@@ -400,8 +484,9 @@ class HostDeployment(Base):
     def test_runs_from_a_minimal_extract_in_isolated_mode(self):
         import shutil
         import subprocess
-        stage, _ = self.build()
+        stage, ctx = self.build()
         base = write_baseline(self.root)
+        canonical = write_baseline_canonical(self.root, ctx)
         extract = self.root / "extract"
         for rel in self.EXTRACT:
             (extract / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -409,8 +494,8 @@ class HostDeployment(Base):
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "MAX_PUBLIC_MANIFEST_AGE_HOURS")}
         proc = subprocess.run(
             [sys.executable, "-I", "-B", str(extract / "ops/release_audit/bulk_candidate_audit.py"), "--stage", str(stage),
-             "--repo", str(extract), "--baseline-archive", str(base), "--expected-count", str(N_CUSTOMER),
-             "--now", NOW.isoformat()], capture_output=True, text=True, env=env, cwd=str(self.root), timeout=120)
+             "--repo", str(extract), "--baseline-archive", str(base), "--baseline-canonical", str(canonical),
+             "--expected-count", str(N_CUSTOMER), "--now", NOW.isoformat()], capture_output=True, text=True, env=env, cwd=str(self.root), timeout=120)
         self.assertEqual(proc.returncode, 0, proc.stdout[-1500:] + proc.stderr[-1500:])
         self.assertEqual(json.loads(proc.stdout)["verdict"], "BULK_AUDIT_PASS")
 
@@ -459,12 +544,14 @@ class Cli(Base):
         return code, buf.getvalue()
 
     def test_pass_exit_zero_and_report_written_outside_stage(self):
-        stage, _ = self.build()
+        stage, ctx = self.build()
         base = write_baseline(self.root)
+        canonical = write_baseline_canonical(self.root, ctx)
         report = self.root / "out" / "report.json"
         report.parent.mkdir()
         code, out = self.run_cli("--stage", str(stage), "--repo", str(REPO), "--baseline-archive", str(base),
-                                 "--expected-count", str(N_CUSTOMER), "--now", NOW.isoformat(), "--report", str(report))
+                                 "--baseline-canonical", str(canonical), "--expected-count", str(N_CUSTOMER),
+                                 "--now", NOW.isoformat(), "--report", str(report))
         self.assertEqual(code, 0, out)
         doc = json.loads(report.read_text())
         self.assertEqual(doc["verdict"], "BULK_AUDIT_PASS")

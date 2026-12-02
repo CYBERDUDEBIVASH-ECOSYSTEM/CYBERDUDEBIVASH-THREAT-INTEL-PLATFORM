@@ -33,7 +33,7 @@ import types
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 UTC = dt.timezone.utc
 OBJECTS = ("archive", "canonical", "latest_pro", "top10", "apex", "manifest", "latest")
 CUSTOMER_OBJECTS = ("canonical", "latest", "latest_pro")
@@ -234,9 +234,10 @@ def _first(items: Iterable[Any], n: int = 5) -> List[Any]:
 
 
 # ----------------------------------------------------------------------------- checks
-def check_receipt(rep: Report, stage: Path) -> Optional[Dict[str, Any]]:
+def check_receipt(rep: Report, stage: Path, expected_sha: Optional[str] = None) -> Optional[Dict[str, Any]]:
     try:
-        receipt = decode(read_file(stage / "receipt.json", 4 * 1024 ** 2))
+        raw_receipt = read_file(stage / "receipt.json", 4 * 1024 ** 2)
+        receipt = decode(raw_receipt)
     except AuditError as exc:
         rep.add("A03_RECEIPT_FILES", "FAIL", "receipt.json unreadable: %s" % exc)
         return None
@@ -260,14 +261,29 @@ def check_receipt(rep: Report, stage: Path) -> Optional[Dict[str, Any]]:
         problems.append("UNLISTED:" + ",".join(unlisted))
     rep.add("A03_RECEIPT_FILES", "FAIL" if problems else "PASS",
             "%d files checked against the receipt; %d problem(s)" % (len(files), len(problems)), problems=problems[:20])
+    # The receipt digest. Two real-world shapes: (a) the file embeds `receipt_sha256` (digest of the canonical body
+    # without that field); (b) the generator prints the digest on its console and the file carries none (the 88U
+    # receipt). For (b) the operator supplies the printed digest with --expected-receipt-sha256.
+    digests = {"file_bytes": sha(raw_receipt), "canonical_json": sha(canon(receipt))}
+    rep.info["receipt_digests"] = digests
     claimed = receipt.get("receipt_sha256")
-    body = {k: v for k, v in receipt.items() if k != "receipt_sha256"}
-    try:
-        same = isinstance(claimed, str) and sha(canon(body)) == claimed
-    except (TypeError, ValueError):
-        same = False
-    rep.add("A04_RECEIPT_SELF_HASH", "PASS" if same else "FAIL",
-            "receipt_sha256 %s sha256(canonical receipt without that field)" % ("equals" if same else "does NOT equal"))
+    if isinstance(claimed, str):
+        body = {k: v for k, v in receipt.items() if k != "receipt_sha256"}
+        try:
+            same = sha(canon(body)) == claimed
+        except (TypeError, ValueError):
+            same = False
+        rep.add("A04_RECEIPT_SELF_HASH", "PASS" if same else "FAIL",
+                "receipt_sha256 %s sha256(canonical receipt without that field)" % ("equals" if same else "does NOT equal"))
+    elif expected_sha:
+        which = [k for k, v in digests.items() if v == expected_sha]
+        rep.add("A04_RECEIPT_SELF_HASH", "PASS" if which else "FAIL",
+                "receipt matches the expected digest (%s)" % which[0] if which
+                else "receipt digest does NOT match --expected-receipt-sha256", digests=digests)
+    else:
+        rep.add("A04_RECEIPT_SELF_HASH", "UNVERIFIED",
+                "the receipt file carries no receipt_sha256; compare these digests with the one the generator printed "
+                "(re-run with --expected-receipt-sha256)", digests=digests)
     clean = receipt.get("production_writes") == 0 and receipt.get("publication_authorized") is False
     rep.add("A05_RECEIPT_STATE", "PASS" if clean else "FAIL",
             "receipt records no production writes and no publication authorization" if clean
@@ -559,11 +575,37 @@ def check_archive(rep: Report, docs: Dict[str, Any], receipt: Dict[str, Any], ro
     old_kev = {i for i, r in base.items() if r.get("feed_source") == OLD_KEV_FEED}
     lost = sorted(i for i in base if i not in arch and i not in old_kev)
     changed = sum(1 for i, r in base.items() if i in arch and canon(arch[i]) != canon(r))
+    added = set(arch) - set(base)
+    rep.info["archive_delta"] = {
+        "baseline_rows": len(base), "candidate_rows": len(arch), "added_total": len(added),
+        "added_customer_rows": len(added & set(roster)), "added_archive_only_rows": len(added - set(roster)),
+        "removed_rows": len(set(base) - set(arch)), "changed_rows": changed}
     rep.add("A18B_ARCHIVE_PRESERVATION", "FAIL" if lost else "PASS",
             "no baseline archive row was dropped (other than the %d legacy KEV rows being replaced)" % len(old_kev) if not lost
             else "%d baseline archive row(s) are missing from the candidate" % len(lost),
             lost=lost[:10], baseline_rows=len(base), changed_rows=changed, legacy_kev_rows=len(old_kev))
     return arch
+
+
+def check_customer_delta(rep: Report, roster: Dict[str, Dict[str, Any]], baseline: Optional[Path]) -> None:
+    """The exact n a bulk plan contract must express: new, retained and displaced customer rows."""
+    if baseline is None:
+        rep.add("A18C_CUSTOMER_DELTA", "UNVERIFIED", "no --baseline-canonical supplied; customer delta not computed")
+        return
+    try:
+        base_rows = find_rows(decode(read_file(baseline)))[1] or []
+    except AuditError as exc:
+        rep.add("A18C_CUSTOMER_DELTA", "FAIL", "baseline canonical unreadable: %s" % exc)
+        return
+    base, dupes = index_rows(base_rows)
+    new, kept, displaced = set(roster) - set(base), set(roster) & set(base), set(base) - set(roster)
+    delta = {"baseline_rows": len(base), "candidate_rows": len(roster), "new_customer_rows": len(new),
+             "retained_customer_rows": len(kept), "displaced_customer_rows": len(displaced)}
+    rep.info["customer_delta"] = delta
+    ok = not dupes and len(new) == len(displaced) and len(kept) + len(new) == len(roster)
+    rep.add("A18C_CUSTOMER_DELTA", "PASS" if ok else "FAIL",
+            "customer slots preserved: %d new = %d displaced, %d retained" % (len(new), len(displaced), len(kept)) if ok
+            else "customer delta is inconsistent", **delta)
 
 
 def check_coverage(rep: Report, receipt: Dict[str, Any], canonical: Dict[str, Dict[str, Any]]) -> None:
@@ -657,7 +699,8 @@ def check_markings_and_secrets(rep: Report, tlp: Any, stage: Path, docs: Dict[st
 
 # ----------------------------------------------------------------------------- driver
 def audit(stage: Path, repo: Path, baseline: Optional[Path] = None, expected: int = 500,
-          now: Optional[dt.datetime] = None) -> Report:
+          now: Optional[dt.datetime] = None, expected_receipt_sha: Optional[str] = None,
+          baseline_canonical: Optional[Path] = None) -> Report:
     rep = Report()
     now = now or dt.datetime.now(UTC)
     rep.info.update({"tool": {"name": "bulk_candidate_audit", "version": VERSION,
@@ -678,10 +721,9 @@ def audit(stage: Path, repo: Path, baseline: Optional[Path] = None, expected: in
     except (AuditError, OSError) as exc:
         rep.add("A02_PINS", "FAIL", "pinned repo files unavailable or drifted: %s" % exc)
         return rep
-    receipt = check_receipt(rep, stage)
+    receipt = check_receipt(rep, stage, expected_receipt_sha)
     if receipt is None:
         return rep
-    rep.info["receipt_sha256"] = receipt.get("receipt_sha256")
     claimed_count = (receipt.get("generated") or {}).get("customer_count")
     if claimed_count is not None and claimed_count != expected:
         rep.add("A06_EXPECTED_COUNT", "FAIL", "receipt customer_count %r != expected %d" % (claimed_count, expected))
@@ -690,6 +732,7 @@ def audit(stage: Path, repo: Path, baseline: Optional[Path] = None, expected: in
         return rep
     canonical = check_roster(rep, docs, expected)
     archive_rows = check_archive(rep, docs, receipt, canonical, baseline)
+    check_customer_delta(rep, canonical, baseline_canonical)
     check_projection(rep, mods["tlp_policy"], policy, canonical, archive_rows)
     check_severity(rep, mods["severity_epss_truth"], docs, canonical)
     statuses = check_nvd_facts(rep, stage, receipt, canonical)
@@ -705,6 +748,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--stage", required=True, type=Path)
     ap.add_argument("--repo", required=True, type=Path, help="checkout/extract holding the pinned scripts/ and config/")
     ap.add_argument("--baseline-archive", type=Path, default=None, help="the currently published archive object")
+    ap.add_argument("--baseline-canonical", type=Path, default=None, help="the currently published canonical object")
+    ap.add_argument("--expected-receipt-sha256", default=None,
+                    help="the receipt digest the generator printed (needed when the receipt file embeds none)")
     ap.add_argument("--expected-count", type=int, default=500)
     ap.add_argument("--now", default=None, help="ISO-8601 UTC time to audit freshness against (tests)")
     ap.add_argument("--report", type=Path, default=None, help="write the JSON report here (new file, outside the stage)")
@@ -713,6 +759,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.now and now is None:
         print("invalid --now", file=sys.stderr)
         return 2
+    if args.expected_receipt_sha256 is not None and not re.fullmatch(r"[0-9a-f]{64}", args.expected_receipt_sha256):
+        print("--expected-receipt-sha256 must be 64 lowercase hex characters", file=sys.stderr)
+        return 2
     stage, repo = args.stage.resolve(strict=False), args.repo.resolve(strict=False)
     if args.report is not None:
         rp = args.report.resolve(strict=False)
@@ -720,7 +769,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("--report must be a new file outside the stage", file=sys.stderr)
             return 2
     try:
-        rep = audit(stage, repo, args.baseline_archive, args.expected_count, now)
+        rep = audit(stage, repo, args.baseline_archive, args.expected_count, now,
+                    args.expected_receipt_sha256, args.baseline_canonical)
     except OSError as exc:
         print("I/O error: %s" % exc, file=sys.stderr)
         return 2
