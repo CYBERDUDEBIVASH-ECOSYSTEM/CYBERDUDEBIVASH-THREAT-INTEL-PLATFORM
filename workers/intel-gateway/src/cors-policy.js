@@ -251,6 +251,8 @@ function classifyRoute(path, method) {
   if (INTERNAL_EXACT_PATHS.has(path) || INTERNAL_PREFIXES.some((p) => path.startsWith(p))) {
     return { bucket: "INTERNAL" };
   }
+  // Paid PDF responses must never inherit anonymous wildcard/edge caching.
+  if (path.startsWith("/reports/pdf/")) return { bucket: "BROWSER" };
   if (PUBLIC_TAXII_ROOTS.has(path) || path.startsWith(PUBLIC_REPORTS_PREFIX)) {
     return READ_ONLY_METHODS.has(method) ? { bucket: "PUBLIC" } : { bucket: "BROWSER" };
   }
