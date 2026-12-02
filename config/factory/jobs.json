@@ -3,7 +3,7 @@
   "settings": {
     "health_url": "https://intel.cyberdudebivash.com/api/health",
     "freshness_contract": "config/public_freshness_contract.json",
-    "watchdog": {"trigger_minutes_before_limit": 90, "warn_minutes_before_limit": 60, "critical_minutes_before_limit": 30},
+    "watchdog": {"trigger_minutes_before_limit": 120, "warn_minutes_before_limit": 60, "critical_minutes_before_limit": 30},
     "authority": {
       "path": "C:\\Program Files\\CDB-APEX-Monitor\\release-authority-v1\\authority-state.json",
       "mode_key": "mode",
@@ -15,7 +15,7 @@
     "alerts": {"repeat_warn_minutes": 60, "repeat_critical_minutes": 30},
     "watched_tasks": [
       {"name": "CDB-APEX-GUARDIAN-V1", "max_age_minutes": 15},
-      {"name": "CDB-APEX-INTEL-FRESHNESS-V1", "max_age_minutes": 60},
+      {"name": "CDB-APEX-INTEL-FRESHNESS-V1", "max_age_minutes": 60, "ok_results": [0, 2, 3]},
       {"name": "CDB-APEX-NVD-INGEST-V1", "max_age_minutes": 240},
       {"name": "CDB-APEX-KEV-DELTA-V1", "max_age_minutes": 480}
     ]
@@ -23,7 +23,7 @@
   "jobs": [
     {
       "id": "freshness-watchdog",
-      "description": "Probe the public /api/health, alert before the 6 h fail-closed limit, and make the publish cycle due 90 min before the limit (at 4.5 h). Read-only; needs no credentials.",
+      "description": "Probe the public /api/health, alert before the 6 h fail-closed limit, and make the publish cycle due 120 min before the limit (at 4 h, the same intervention threshold as apex_freshness_monitor_v1_0_1). Read-only; needs no credentials.",
       "tier": "P0", "class": "read_only", "lane": "fast", "enabled": true,
       "interval_minutes": 10, "lock_group": "factory-fast", "timeout_s": 120,
       "steps": [{"id": "probe", "kind": "builtin", "builtin": "watchdog", "timeout_s": 90}]

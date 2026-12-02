@@ -458,6 +458,12 @@ def test_shipped_registry_is_safe_by_default():
     assert {"freshness-watchdog", "automation-task-health"} <= enabled
     assert all(j.klass == "read_only" for j in reg.jobs if j.enabled), "shipped enabled jobs must be read-only"
     assert all(w["name"].startswith("CDB-APEX-") for w in reg.settings["watched_tasks"])
+    # apex_freshness_monitor_v1_0_1.py mirrors PRODUCTION state in its exit code: 0 fresh, 2 warning (>=4 h), 3 outage/stale.
+    # Those mean "the monitor ran and reported", so they are OK for task health; 1/4/5 mean the monitor itself is unhealthy.
+    fm = next(w for w in reg.settings["watched_tasks"] if w["name"] == "CDB-APEX-INTEL-FRESHNESS-V1")
+    assert set(fm["ok_results"]) == {0, 2, 3} and not {1, 4, 5} & set(fm["ok_results"])
+    # publish trigger aligned with that monitor's 14,400 s intervention threshold (4 h = 120 min before the 6 h limit)
+    assert reg.settings["watchdog"]["trigger_minutes_before_limit"] == 120
 
 
 def test_every_factory_file_is_tracked_not_gitignored():

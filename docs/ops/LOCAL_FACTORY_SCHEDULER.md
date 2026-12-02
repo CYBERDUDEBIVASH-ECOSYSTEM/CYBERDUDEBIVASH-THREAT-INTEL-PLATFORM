@@ -20,7 +20,7 @@ certified publisher; the scheduler only *triggers* certified pieces and *verifie
 | Overlap | Per-job and per-lock-group OS file locks (released by the OS if the process dies) + Task Scheduler `IgnoreNew`. |
 | Failures | Bounded step retries; job backoff `backoff_minutes`; parked after `max_consecutive_failures`; cleared only by `reset JOB`. |
 | HOLD ("preserve evidence") | `hold_exit_codes` / `hold_markers` park immediately, **no automatic retry**, critical alert. |
-| Freshness | `freshness-watchdog` probes public `/api/health` every 10 min. Thresholds are *minutes before the limit*, applied to `config/public_freshness_contract.json` (6 h): the publish job is made due 90 min before the limit (4.5 h), warn at 60, critical at 30, and a "failing closed" alert once expired. Alerts name the exact blocker (authority, STOP, parked, no publish job). |
+| Freshness | `freshness-watchdog` probes public `/api/health` every 10 min. Thresholds are *minutes before the limit*, applied to `config/public_freshness_contract.json` (6 h): the publish job is made due 120 min before the limit (4 h, matching the existing `apex_freshness_monitor_v1_0_1.py` intervention threshold of 14,400 s), warn at 60 (5 h), critical at 30 (5.5 h), and a "failing closed" alert once expired. Alerts name the exact blocker (authority, STOP, parked, no publish job). |
 | Release authority | Publish-class jobs must set `requires_authority`. The file is read **read-only, default-deny**: missing/unreadable/unknown mode = blocked (not counted as a failure). `allow_modes` ships empty. |
 | Lanes | `fast` (watchdog, task health) and `cycle` (the 4-hour job) are separate Task Scheduler tasks so a long cycle cannot starve the alert. |
 | Secrets | None in the repo. Commands get an env **allowlist**; a step must name any extra variable. Alerts use `TELEGRAM_OPS_BOT_TOKEN` / `TELEGRAM_OPS_CHAT_ID` only (never the public channel). Journal and alerts are redacted. |
@@ -48,6 +48,8 @@ It ships **disabled** as a template. Do not enable it until all of these are tru
 
 ## Per-task exit codes (`watched_tasks[].ok_results`)
 A monitor task may exit non-zero by design (for example a freshness checker returning "stale"). List such codes in `ok_results` (default `[0]`) so `automation-task-health` does not alarm on them; any other code still alerts.
+
+Shipped example, from reading the real monitor: `CDB-APEX-INTEL-FRESHNESS-V1` (`apex_freshness_monitor_v1_0_1.py`) exits with the *production* state: 0 fresh, 2 warning (>= 4 h), 3 outage (non-200) or stale (>= 6 h), 4 unknown (bad schema / transport failure), 5 HOLD (wrong identity, STOP marker, local failure). So `ok_results` is `[0, 2, 3]`; 4 and 5 still alert because they mean the monitor itself is unhealthy. Production-state alerts come from the factory's `freshness-watchdog`, so the two do not double-alert.
 
 ## Not covered yet (honest list)
 - Verified on the Windows host (2026-12-02): selftest, registry, NTFS locking, the task-listing adapter, the production health probe over the host's TLS. **Not yet run on Windows:** `Start-ScheduledTask` triggering (`run_and_wait`), `Register-CdbFactoryTasks.ps1 -Apply`, alert delivery.
