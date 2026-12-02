@@ -22,17 +22,23 @@ name: UI File Guardian — SENTINEL APEX Card System v201.0
 # =============================================================================
 
 on:
-  push:
-    branches: [ main ]
-    paths:
-      - 'js/api_adapter.js'
-      - 'js/card_renderer.js'
-      - 'js/card_renderer_integration.js'
-      - 'css/card_renderer_styles.css'
-      - 'scripts/safe_git_commit.py'
-      - '.github/workflows/ui-file-guardian.yml'
-  schedule:
-    - cron: '0 */4 * * *'   # Every 4 hours — catches pipeline-driven corruption
+  # LEAN CI-ONLY PROFILE (owner decision 2026-12-02): this workflow is MANUAL-ONLY.
+  # Its automatic triggers were removed to (a) cut GitHub Actions usage that preceded two account-level
+  # disablements, (b) avoid a second writer next to the local automation factory, and (c) keep the product
+  # runtime off Actions. The removed triggers are kept below as comments; see
+  # docs/ops/ACTIONS_LEAN_PROFILE_AND_FACTORY_TAKEOVER.md. Re-enabling needs a reviewed change to
+  # tests/test_actions_lean_profile.py.
+  # push:
+  #   branches: [ main ]
+  #   paths:
+  #     - 'js/api_adapter.js'
+  #     - 'js/card_renderer.js'
+  #     - 'js/card_renderer_integration.js'
+  #     - 'css/card_renderer_styles.css'
+  #     - 'scripts/safe_git_commit.py'
+  #     - '.github/workflows/ui-file-guardian.yml'
+  # schedule:
+  #   - cron: '0 */4 * * *'   # Every 4 hours — catches pipeline-driven corruption
   workflow_dispatch:
     inputs:
       verbose:

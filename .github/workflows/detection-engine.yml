@@ -5,8 +5,14 @@
 name: Detection Engine  -  Rule Generation v201.0
 
 on:
-  schedule:
-    - cron: '30 */12 * * *'
+  # LEAN CI-ONLY PROFILE (owner decision 2026-12-02): this workflow is MANUAL-ONLY.
+  # Its automatic triggers were removed to (a) cut GitHub Actions usage that preceded two account-level
+  # disablements, (b) avoid a second writer next to the local automation factory, and (c) keep the product
+  # runtime off Actions. The removed triggers are kept below as comments; see
+  # docs/ops/ACTIONS_LEAN_PROFILE_AND_FACTORY_TAKEOVER.md. Re-enabling needs a reviewed change to
+  # tests/test_actions_lean_profile.py.
+  # schedule:
+  #   - cron: '30 */12 * * *'
   workflow_dispatch:
 
 permissions:

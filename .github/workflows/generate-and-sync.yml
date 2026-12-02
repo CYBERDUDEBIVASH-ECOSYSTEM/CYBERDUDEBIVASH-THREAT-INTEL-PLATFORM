@@ -55,35 +55,41 @@
 name: "SENTINEL APEX — Generate & Sync AI Tracker v201.0"
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'scripts/generate_ai_tracker.py'
-      - 'scripts/generate_ai_endpoints.py'
-      - 'scripts/run_pipeline.py'
-      - 'scripts/report_generator.py'
-      - 'scripts/intel_publication_gate.py'
-      - 'scripts/intel_enterprise_quality_engine.py'
-      - 'scripts/validate_monetization.py'
-      - 'upgrade.html'
-      - '.github/workflows/generate-and-sync.yml'
-  schedule:
-    # Every 6h at :00 past 3am — offset +3h from sentinel-blogger (0,4,8,12,16,20 UTC)
-    # and +1:15h from multi-source-intel (1:45,5:45,... UTC).
-    #
-    # P0 RACE CONDITION FIX (v184.0):
-    #   PREVIOUS BUG: '0 2,8,14,20' caused simultaneous starts with sentinel-blogger
-    #   at 8:00 and 20:00 UTC (sentinel-blogger runs every 4h: 0,4,8,12,16,20).
-    #   Both workflows do git commit+push and R2 uploads, creating push conflicts
-    #   and R2 write races. sentinel-blogger (sentinel-data-writer group) and
-    #   generate-and-sync (sentinel-ai-writer group) are different concurrency groups
-    #   so GitHub Actions does NOT serialize them — they run simultaneously.
-    #
-    #   FIX: Shift to 3,9,15,21 UTC — 3h after sentinel-blogger's 0/12h runs,
-    #   1h after sentinel-blogger's 8/20h runs finish (~6-10min runtime).
-    #   sentinel-blogger has a 90min timeout, so 3h buffer is fully safe.
-    - cron: '0 3,9,15,21 * * *'
+  # LEAN CI-ONLY PROFILE (owner decision 2026-12-02): this workflow is MANUAL-ONLY.
+  # Its automatic triggers were removed to (a) cut GitHub Actions usage that preceded two account-level
+  # disablements, (b) avoid a second writer next to the local automation factory, and (c) keep the product
+  # runtime off Actions. The removed triggers are kept below as comments; see
+  # docs/ops/ACTIONS_LEAN_PROFILE_AND_FACTORY_TAKEOVER.md. Re-enabling needs a reviewed change to
+  # tests/test_actions_lean_profile.py.
+  # push:
+  #   branches:
+  #     - main
+  #   paths:
+  #     - 'scripts/generate_ai_tracker.py'
+  #     - 'scripts/generate_ai_endpoints.py'
+  #     - 'scripts/run_pipeline.py'
+  #     - 'scripts/report_generator.py'
+  #     - 'scripts/intel_publication_gate.py'
+  #     - 'scripts/intel_enterprise_quality_engine.py'
+  #     - 'scripts/validate_monetization.py'
+  #     - 'upgrade.html'
+  #     - '.github/workflows/generate-and-sync.yml'
+  # schedule:
+  #   # Every 6h at :00 past 3am — offset +3h from sentinel-blogger (0,4,8,12,16,20 UTC)
+  #   # and +1:15h from multi-source-intel (1:45,5:45,... UTC).
+  #   #
+  #   # P0 RACE CONDITION FIX (v184.0):
+  #   #   PREVIOUS BUG: '0 2,8,14,20' caused simultaneous starts with sentinel-blogger
+  #   #   at 8:00 and 20:00 UTC (sentinel-blogger runs every 4h: 0,4,8,12,16,20).
+  #   #   Both workflows do git commit+push and R2 uploads, creating push conflicts
+  #   #   and R2 write races. sentinel-blogger (sentinel-data-writer group) and
+  #   #   generate-and-sync (sentinel-ai-writer group) are different concurrency groups
+  #   #   so GitHub Actions does NOT serialize them — they run simultaneously.
+  #   #
+  #   #   FIX: Shift to 3,9,15,21 UTC — 3h after sentinel-blogger's 0/12h runs,
+  #   #   1h after sentinel-blogger's 8/20h runs finish (~6-10min runtime).
+  #   #   sentinel-blogger has a 90min timeout, so 3h buffer is fully safe.
+  #   - cron: '0 3,9,15,21 * * *'
   workflow_dispatch:
     inputs:
       dry_run:

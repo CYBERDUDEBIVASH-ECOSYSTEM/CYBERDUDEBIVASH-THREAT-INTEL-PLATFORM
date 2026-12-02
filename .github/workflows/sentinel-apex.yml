@@ -62,55 +62,61 @@
 name: SENTINEL APEX - Production Intel Publisher v201.0
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      # A push of an unrelated script used to start this 130-minute publisher.
-      # GitHub then cancelled the previously queued run in sentinel-data-writer,
-      # including a freshness run that had not started. Scheduled runs are the
-      # publisher. Dispatch this workflow by hand when a script change must
-      # publish before the next cron. That also keeps the R2 sync and the
-      # worker KV bust on the existing cadence.
-      - '.github/workflows/sentinel-apex.yml'
-      - '.github/workflows/generate-and-sync.yml'
-      - 'feed_manifest.json'
-  # SCHEDULE CADENCE -- MADE PERMANENT 2026-08-04 (GitHub Actions cost audit):
-  # Originally ran every 4 hours (6x/day). Cut to a deterministic 3x/day
-  # schedule (00:00, 08:00, 16:00 UTC) on 2026-07-29 at the founder's explicit
-  # direction, as an "emergency conservation window" originally intended to
-  # revert on the Aug 1 2026 quota reset (see prior revision of this comment).
-  #
-  # That reset came and went with no revert. On 2026-08-04 the org hit
-  # 2,755/3,000 monthly Actions minutes in ~3-4 days (SEV-1 cost audit),
-  # driven mainly by cron sprawl across this repo. Reverting to every-4-hours
-  # now would add back ~3 runs/day at this workflow's measured real cost of
-  # ~44 billable min/run (~132 min/day) -- the platform cannot currently
-  # afford that, so this is no longer a temporary measure.
-  #
-  # DECISION: 3x/day is the standing cadence going forward. ONLY this
-  # schedule trigger is affected -- push, workflow_dispatch, and all
-  # publishing/deployment/data-processing logic in this file are unchanged.
-  #
-  # Tightening this cadence again in the future requires a deliberate
-  # decision backed by confirmed Actions-minutes headroom (check current org
-  # usage first) -- not a mechanical revert of this comment.
-  #
-  # P0 2026-09-26 -- EVERY 4 HOURS (the headroom condition above is met):
-  # the repository is PUBLIC (GitHub API: "visibility": "public") and this
-  # job runs on ubuntu-latest, and standard GitHub-hosted runners are free
-  # for public repositories, so the billed-minutes basis of the 3x/day
-  # decision no longer applies. And 3x/day cannot satisfy the platform's own
-  # freshness contract (config/public_freshness_contract.json: 6h): an 8h
-  # cadence plus a ~80 min run plus GitHub's cron start delays (4h-4.7h
-  # observed 2026-09-25/26) left the public feed stale for hours every day.
-  # Minute 17, not 0: top-of-hour cron is GitHub's most congested slot.
-  # scripts/intel_freshness_guard.py (intel-freshness-guard.yml) re-dispatches
-  # this workflow when a scheduled run is delayed or displaced from the
-  # shared sentinel-data-writer queue.
-  schedule:
-    - cron: '17 */4 * * *'
-    - cron: '0 0 1 * *'
+  # LEAN CI-ONLY PROFILE (owner decision 2026-12-02): this workflow is MANUAL-ONLY.
+  # Its automatic triggers were removed to (a) cut GitHub Actions usage that preceded two account-level
+  # disablements, (b) avoid a second writer next to the local automation factory, and (c) keep the product
+  # runtime off Actions. The removed triggers are kept below as comments; see
+  # docs/ops/ACTIONS_LEAN_PROFILE_AND_FACTORY_TAKEOVER.md. Re-enabling needs a reviewed change to
+  # tests/test_actions_lean_profile.py.
+  # push:
+  #   branches:
+  #     - main
+  #   paths:
+  #     # A push of an unrelated script used to start this 130-minute publisher.
+  #     # GitHub then cancelled the previously queued run in sentinel-data-writer,
+  #     # including a freshness run that had not started. Scheduled runs are the
+  #     # publisher. Dispatch this workflow by hand when a script change must
+  #     # publish before the next cron. That also keeps the R2 sync and the
+  #     # worker KV bust on the existing cadence.
+  #     - '.github/workflows/sentinel-apex.yml'
+  #     - '.github/workflows/generate-and-sync.yml'
+  #     - 'feed_manifest.json'
+  # # SCHEDULE CADENCE -- MADE PERMANENT 2026-08-04 (GitHub Actions cost audit):
+  # # Originally ran every 4 hours (6x/day). Cut to a deterministic 3x/day
+  # # schedule (00:00, 08:00, 16:00 UTC) on 2026-07-29 at the founder's explicit
+  # # direction, as an "emergency conservation window" originally intended to
+  # # revert on the Aug 1 2026 quota reset (see prior revision of this comment).
+  # #
+  # # That reset came and went with no revert. On 2026-08-04 the org hit
+  # # 2,755/3,000 monthly Actions minutes in ~3-4 days (SEV-1 cost audit),
+  # # driven mainly by cron sprawl across this repo. Reverting to every-4-hours
+  # # now would add back ~3 runs/day at this workflow's measured real cost of
+  # # ~44 billable min/run (~132 min/day) -- the platform cannot currently
+  # # afford that, so this is no longer a temporary measure.
+  # #
+  # # DECISION: 3x/day is the standing cadence going forward. ONLY this
+  # # schedule trigger is affected -- push, workflow_dispatch, and all
+  # # publishing/deployment/data-processing logic in this file are unchanged.
+  # #
+  # # Tightening this cadence again in the future requires a deliberate
+  # # decision backed by confirmed Actions-minutes headroom (check current org
+  # # usage first) -- not a mechanical revert of this comment.
+  # #
+  # # P0 2026-09-26 -- EVERY 4 HOURS (the headroom condition above is met):
+  # # the repository is PUBLIC (GitHub API: "visibility": "public") and this
+  # # job runs on ubuntu-latest, and standard GitHub-hosted runners are free
+  # # for public repositories, so the billed-minutes basis of the 3x/day
+  # # decision no longer applies. And 3x/day cannot satisfy the platform's own
+  # # freshness contract (config/public_freshness_contract.json: 6h): an 8h
+  # # cadence plus a ~80 min run plus GitHub's cron start delays (4h-4.7h
+  # # observed 2026-09-25/26) left the public feed stale for hours every day.
+  # # Minute 17, not 0: top-of-hour cron is GitHub's most congested slot.
+  # # scripts/intel_freshness_guard.py (intel-freshness-guard.yml) re-dispatches
+  # # this workflow when a scheduled run is delayed or displaced from the
+  # # shared sentinel-data-writer queue.
+  # schedule:
+  #   - cron: '17 */4 * * *'
+  #   - cron: '0 0 1 * *'
   workflow_dispatch:
     inputs:
       force_full_sync:

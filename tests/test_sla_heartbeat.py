@@ -216,7 +216,9 @@ def wf():
 
 def test_workflow_schedule_and_least_privilege(wf):
     on = wf.get("on") or wf.get(True)
-    assert on["schedule"] == [{"cron": "*/10 * * * *"}]
+    # Lean CI-only profile (2026-12-02): the 10-minute probe moved to the local factory; Actions keeps the
+    # workflow manual-only. Least-privilege and concurrency below still apply when it is run by hand.
+    assert "schedule" not in on
     assert "workflow_dispatch" in on
     assert "pull_request_target" not in on
     assert wf["permissions"] == {"contents": "read"}

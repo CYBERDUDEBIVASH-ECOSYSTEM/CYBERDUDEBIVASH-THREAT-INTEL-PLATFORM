@@ -47,9 +47,35 @@
 name: SENTINEL APEX Enterprise Governance v201.0
 
 on:
-  schedule:
-    # :45 past odd hours — safe gap between ingestion (:45 even hrs) and quality (:15/:30)
-    - cron: '45 1,3,5,7,9,11,13,15,17,19,21,23 * * *'
+  # LEAN CI-ONLY PROFILE (owner decision 2026-12-02): this workflow is MANUAL-ONLY.
+  # Its automatic triggers were removed to (a) cut GitHub Actions usage that preceded two account-level
+  # disablements, (b) avoid a second writer next to the local automation factory, and (c) keep the product
+  # runtime off Actions. The removed triggers are kept below as comments; see
+  # docs/ops/ACTIONS_LEAN_PROFILE_AND_FACTORY_TAKEOVER.md. Re-enabling needs a reviewed change to
+  # tests/test_actions_lean_profile.py.
+  # schedule:
+  #   # :45 past odd hours — safe gap between ingestion (:45 even hrs) and quality (:15/:30)
+  #   - cron: '45 1,3,5,7,9,11,13,15,17,19,21,23 * * *'
+  # push:
+  #   branches: [ main ]
+  #   paths:
+  #     # Trigger when anything affecting feed contracts changes
+  #     - 'workers/intel-gateway/src/index.js'
+  #     - 'scripts/deployment_canary.py'
+  #     - 'scripts/enterprise_governance_engine.py'
+  #     - 'scripts/feed_contract_validator.py'
+  #     - 'scripts/source_trust_engine.py'
+  #     - 'scripts/sla_engine.py'
+  #     - 'scripts/evidence_score_enforcer.py'
+  #     - 'scripts/attack_coverage_analytics.py'
+  #     - 'scripts/canary_contract_validator.py'
+  #     - 'scripts/validate_canary_worker_alignment.py'
+  #     - 'scripts/confidence_corroboration_engine.py'
+  #     - 'scripts/jwt_governance.py'
+  #     - 'scripts/graph_integrity_validator.py'
+  #     - 'scripts/repo_scale_governance.py'
+  #     - 'data/stix/feed_manifest.json'
+  #     - 'api/feed.json'
   workflow_dispatch:
     inputs:
       live_contracts:
@@ -67,26 +93,6 @@ on:
         required: false
         default: 'false'
         type: boolean
-  push:
-    branches: [ main ]
-    paths:
-      # Trigger when anything affecting feed contracts changes
-      - 'workers/intel-gateway/src/index.js'
-      - 'scripts/deployment_canary.py'
-      - 'scripts/enterprise_governance_engine.py'
-      - 'scripts/feed_contract_validator.py'
-      - 'scripts/source_trust_engine.py'
-      - 'scripts/sla_engine.py'
-      - 'scripts/evidence_score_enforcer.py'
-      - 'scripts/attack_coverage_analytics.py'
-      - 'scripts/canary_contract_validator.py'
-      - 'scripts/validate_canary_worker_alignment.py'
-      - 'scripts/confidence_corroboration_engine.py'
-      - 'scripts/jwt_governance.py'
-      - 'scripts/graph_integrity_validator.py'
-      - 'scripts/repo_scale_governance.py'
-      - 'data/stix/feed_manifest.json'
-      - 'api/feed.json'
 
 permissions:
   # P0 (2026-09-10, public-repo zero-trust): narrowed from a workflow-wide
