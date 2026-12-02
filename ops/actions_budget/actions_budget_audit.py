@@ -290,8 +290,8 @@ def load_config(path: Path) -> dict:
         entry = cfg.get("metrics", {}).get(name)
         if not isinstance(entry, dict) or not all(isinstance(entry.get(k), (int, float)) for k in ("ceiling", "target")):
             raise AuditError(f"config metrics.{name} needs numeric ceiling and target")
-        if entry["target"] > entry["ceiling"]:
-            raise AuditError(f"metrics.{name}: target {entry['target']} is above ceiling {entry['ceiling']}")
+        # A ceiling BELOW the target is allowed and meaningful: once a target is beaten, the ceiling ratchets
+        # tighter than the mandate so the improvement cannot be given back.
     return cfg
 
 

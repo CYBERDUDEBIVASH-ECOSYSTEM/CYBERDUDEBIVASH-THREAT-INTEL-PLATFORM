@@ -39,17 +39,18 @@ MANDATE_TARGETS = {
     "automatic_chains": 0,
     "automatic_recon_keyword": 0,
 }
-# The highest ceilings ever allowed (measured 2026-12-02). Config ceilings must be <= these.
+# The highest ceilings ever allowed. PR 1 measured 2026-12-02 (338 est/day); PR 2 (scheduled workflows leave
+# Actions) lowered five of them. Config ceilings must be <= these. Lower them together, never raise.
 LEGACY_CEILINGS = {
-    "scheduled_runs_per_day": 8.001,
+    "scheduled_runs_per_day": 0.429,
     "runs_per_pr_commit": 12,
-    "runs_per_main_push": 15,
-    "est_runs_per_day": 338.001,
+    "runs_per_main_push": 14,
+    "est_runs_per_day": 324.43,
     "automatic_without_concurrency": 3,
     "jobs_without_timeout": 0,
-    "jobs_timeout_over_cap": 2,
+    "jobs_timeout_over_cap": 1,
     "non_ubuntu_jobs": 0,
-    "automatic_workflows_with_secrets": 13,
+    "automatic_workflows_with_secrets": 6,
     "automatic_chains": 3,
     "automatic_recon_keyword": 0,
 }
@@ -77,7 +78,6 @@ def test_config_targets_equal_the_mandate_and_ceilings_only_ratchet_down():
     for name, entry in cfg["metrics"].items():
         assert entry["target"] == MANDATE_TARGETS[name], f"{name}: target weakened or changed"
         assert entry["ceiling"] <= LEGACY_CEILINGS[name], f"{name}: ceiling raised above its legacy maximum"
-        assert entry["target"] <= entry["ceiling"], f"{name}: target above ceiling"
 
 
 def test_mandate_target_is_internally_consistent():
@@ -204,7 +204,10 @@ def test_cli_exit_codes(tmp_path, capsys):
     cfg["metrics"]["runs_per_pr_commit"].update(ceiling=0, target=0)   # ceiling now below the measured 1
     cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
     assert ab.main(base) == 1
-    cfg["metrics"]["runs_per_pr_commit"].update(ceiling=12, target=13)  # target above ceiling is a config error
+    cfg["metrics"]["runs_per_pr_commit"].update(ceiling=12, target=13)  # ceiling below target is allowed
+    cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+    assert ab.main(base) == 0
+    del cfg["metrics"]["runs_per_pr_commit"]                          # a missing metric is a config error
     cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
     assert ab.main(base) == 2
     assert ab.main(["--workflows", str(tmp_path), "--config", str(tmp_path / "missing.json")]) == 2
