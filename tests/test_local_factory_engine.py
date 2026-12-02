@@ -83,7 +83,7 @@ def mkjob(jid="demo-job", **kw):
     return base
 
 
-def build(tmp_path, jobs=None, run=None, tasks=None, probe=None, clock=None, authority_mode=None, allow=(), env=None):
+def build(tmp_path, jobs=None, run=None, tasks=None, probe=None, clock=None, authority_mode=None, allow=(), env=None, watched=None):
     clock = clock or Clock()
     repo = tmp_path / "repo"
     (repo / "config").mkdir(parents=True, exist_ok=True)
@@ -95,7 +95,7 @@ def build(tmp_path, jobs=None, run=None, tasks=None, probe=None, clock=None, aut
            "settings": {"health_url": "https://example.test/api/health",
                         "authority": {"path": str(auth), "mode_key": "mode", "allow_modes": list(allow)},
                         "extra_stop_files": [],
-                        "watched_tasks": [{"name": "CDB-APEX-GUARDIAN-V1", "max_age_minutes": 15}]}}
+                        "watched_tasks": watched or [{"name": "CDB-APEX-GUARDIAN-V1", "max_age_minutes": 15}]}}
     reg = registry.parse_registry(doc, {"REPO": str(repo), "PYTHON": "py", "DATA": str(tmp_path / "data")})
     st = Store(tmp_path / "state.sqlite3")
     sent = []
@@ -458,6 +458,12 @@ def test_shipped_registry_is_safe_by_default():
     assert {"freshness-watchdog", "automation-task-health"} <= enabled
     assert all(j.klass == "read_only" for j in reg.jobs if j.enabled), "shipped enabled jobs must be read-only"
     assert all(w["name"].startswith("CDB-APEX-") for w in reg.settings["watched_tasks"])
+    # apex_freshness_monitor_v1_0_1.py mirrors PRODUCTION state in its exit code: 0 fresh, 2 warning (>=4 h), 3 outage/stale.
+    # Those mean "the monitor ran and reported", so they are OK for task health; 1/4/5 mean the monitor itself is unhealthy.
+    fm = next(w for w in reg.settings["watched_tasks"] if w["name"] == "CDB-APEX-INTEL-FRESHNESS-V1")
+    assert set(fm["ok_results"]) == {0, 2, 3} and not {1, 4, 5} & set(fm["ok_results"])
+    # publish trigger aligned with that monitor's 14,400 s intervention threshold (4 h = 120 min before the 6 h limit)
+    assert reg.settings["watchdog"]["trigger_minutes_before_limit"] == 120
 
 
 def test_every_factory_file_is_tracked_not_gitignored():
@@ -488,3 +494,31 @@ def test_step_detail_is_visible_so_a_quiet_success_can_be_audited(tmp_path):
               "last_run": T0 - timedelta(minutes=2), "last_result": 0, "next_run": None, "missed": 0}]))
     good.run_job("task-health")
     assert good.status()["jobs"][0]["last_steps"][0]["detail"] == "all watched tasks healthy"
+
+
+def test_task_health_ok_results_lets_an_expected_nonzero_exit_through_but_nothing_else(tmp_path):
+    """A monitor task may exit non-zero BY DESIGN (e.g. 3 = "feed stale"); that must be configurable per task,
+    without masking a genuine failure code."""
+    def task(code):
+        return [{"name": "CDB-APEX-GUARDIAN-V1", "state": "Ready", "enabled": True, "last_run": T0 - timedelta(minutes=2),
+                 "last_result": code, "next_run": None, "missed": 0}]
+    strict = build(tmp_path / "a", jobs=[th_job()], tasks=FakeTasks(tasks=task(3)))
+    strict.run_job("task-health")
+    assert any("last result 3" in s for s in strict.sent) and "last result 3" in strict.status()["jobs"][0]["last_steps"][0]["detail"]
+    w = [{"name": "CDB-APEX-GUARDIAN-V1", "max_age_minutes": 15, "ok_results": [0, 3]}]
+    lenient = build(tmp_path / "b", jobs=[th_job()], tasks=FakeTasks(tasks=task(3)), watched=w)
+    lenient.run_job("task-health")
+    assert lenient.sent == []
+    other = build(tmp_path / "c", jobs=[th_job()], tasks=FakeTasks(tasks=task(1)), watched=w)
+    other.run_job("task-health")
+    assert any("last result 1" in s for s in other.sent), "an unlisted exit code is still a problem"
+
+
+@pytest.mark.parametrize("bad", ["3", [-1], [2**33], [True], [3.5], 3])
+def test_registry_rejects_malformed_ok_results(bad):
+    from local_factory import registry as reg
+    d = {"schema": reg.SCHEMA, "settings": {"health_url": "https://x.test/h", "watched_tasks": [
+        {"name": "CDB-APEX-GUARDIAN-V1", "max_age_minutes": 15, "ok_results": bad}]},
+         "jobs": [mkjob()]}
+    with pytest.raises(reg.RegistryError, match="ok_results"):
+        reg.parse_registry(d, {"REPO": "/r", "PYTHON": "/p", "DATA": "/d"})

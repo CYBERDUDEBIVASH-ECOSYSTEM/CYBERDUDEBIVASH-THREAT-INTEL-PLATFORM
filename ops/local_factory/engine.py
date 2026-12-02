@@ -295,8 +295,8 @@ class Engine:
                 issue = "task not found"
             elif not t["enabled"]:
                 issue = "task is disabled"
-            elif t["last_result"] not in (0, 267009, 267011):
-                issue = f"last result {t['last_result']} (0x{t['last_result'] & 0xFFFFFFFF:X})"
+            elif t["last_result"] not in (set(w.get("ok_results", [0])) | {267009, 267011}):  # 267009/267011 = running / never run
+                issue = f"last result {t['last_result']} (0x{t['last_result'] & 0xFFFFFFFF:X}); allowed: {sorted(set(w.get('ok_results', [0])))}"
             elif t["last_run"] is None or now - t["last_run"] > timedelta(minutes=w["max_age_minutes"]):
                 issue = f"no run within {w['max_age_minutes']} min"
             if issue:
