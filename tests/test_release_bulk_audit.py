@@ -352,6 +352,25 @@ class Deltas(Base):
         self.assertEqual((d["added_customer_rows"], d["added_archive_only_rows"], d["removed_rows"]), (12, 0, 1))
         self.assertEqual(d["added_total"], 12)
 
+    def test_archive_detail_characterises_added_and_changed_rows(self):
+        def m(c):
+            c.docs["archive"]["items"][-1]["title"] = "revised legacy title"     # a changed baseline row
+            c.docs["archive"]["items"].append({"id": "intel--e000000000000001", "source": "Vendor", "feed_source": "legacy",
+                                               "publication_state": "REVIEW_ONLY"})
+            c.docs["archive"]["items"].append({"id": "intel--e000000000000002", "source": "Vendor", "feed_source": "legacy",
+                                               "publication_state": "REVIEW_ONLY"})
+        stage, _ = self.build(m)
+        rep = run_audit(stage, write_baseline(self.root))
+        d = rep.info["archive_delta_detail"]
+        self.assertEqual(status(rep)["A18D_ARCHIVE_DELTA_DETAIL"], "PASS")
+        self.assertEqual(d["archive_only_rows"], 2)
+        self.assertEqual(d["archive_only_by_source"], {"Vendor": 2})
+        self.assertEqual(d["archive_only_by_publication_state"], {"REVIEW_ONLY": 2})
+        self.assertEqual(d["archive_only_policy_decisions"], {"denied:MISSING_LABEL": 2})
+        self.assertEqual(d["changed_rows"], 1)
+        self.assertEqual(d["changed_fields"], {"title": 1})
+        self.assertEqual(d["changed_publication_state_transitions"], {"None -> None": 1})
+
     def test_archive_only_additions_are_counted_separately(self):
         def m(c):
             c.docs["archive"]["items"].append({"id": "intel--e000000000000001", "feed_source": "legacy"})

@@ -33,7 +33,7 @@ import types
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 UTC = dt.timezone.utc
 OBJECTS = ("archive", "canonical", "latest_pro", "top10", "apex", "manifest", "latest")
 CUSTOMER_OBJECTS = ("canonical", "latest", "latest_pro")
@@ -547,8 +547,46 @@ def check_kev(rep: Report, mods: Dict[str, Any], stage: Path, receipt: Dict[str,
                 "receipt projection_sha256 matched the rebuilt projection for %d of %d rows" % (scheme_ok, len(rows)))
 
 
+def archive_detail(rep: Report, tlp: Any, policy: Dict[str, Any], base: Dict[str, Dict[str, Any]],
+                   arch: Dict[str, Dict[str, Any]], roster: Dict[str, Dict[str, Any]]) -> None:
+    """What the archive additions and changes actually are (facts for the owner; never a verdict by itself)."""
+    only = sorted((set(arch) - set(base)) - set(roster))
+    changed = [i for i, r in base.items() if i in arch and canon(arch[i]) != canon(r)]
+    fields: collections.Counter = collections.Counter()
+    transitions: collections.Counter = collections.Counter()
+    for i in changed:
+        old, new = base[i], arch[i]
+        for k in set(old) | set(new):
+            if old.get(k) != new.get(k):
+                fields[k] += 1
+        transitions["%s -> %s" % (old.get("publication_state"), new.get("publication_state"))] += 1
+
+    def decisions(ids: Iterable[str]) -> Dict[str, int]:
+        c: collections.Counter = collections.Counter()
+        for i in ids:
+            stripped = {k: v for k, v in arch[i].items() if k not in TLP_FIELDS}
+            d = tlp.publication_decision(stripped, policy)
+            c["allowed" if d["allowed"] else "denied:" + d["reason_code"]] += 1
+        return dict(c)
+
+    detail = {
+        "archive_only_rows": len(only),
+        "archive_only_by_source": dict(collections.Counter(str(arch[i].get("source") or arch[i].get("feed_source")) for i in only).most_common(10)),
+        "archive_only_by_publication_state": dict(collections.Counter(str(arch[i].get("publication_state")) for i in only)),
+        "archive_only_policy_decisions": decisions(only),
+        "changed_rows": len(changed),
+        "changed_fields": dict(fields.most_common(20)),
+        "changed_publication_state_transitions": dict(transitions),
+        "changed_policy_decisions": decisions(changed),
+    }
+    rep.info["archive_delta_detail"] = detail
+    rep.add("A18D_ARCHIVE_DELTA_DETAIL", "PASS",
+            "%d archive-only additions and %d changed rows characterised (see archive_delta_detail; this is information, "
+            "not a certification of archive integration)" % (len(only), len(changed)))
+
+
 def check_archive(rep: Report, docs: Dict[str, Any], receipt: Dict[str, Any], roster: Dict[str, Dict[str, Any]],
-                  baseline: Optional[Path]) -> Dict[str, Dict[str, Any]]:
+                  baseline: Optional[Path], tlp: Any = None, policy: Optional[Dict[str, Any]] = None) -> Dict[str, Dict[str, Any]]:
     rows = rows_of(docs, "archive")
     arch, dupes = index_rows(rows)
     problems = []
@@ -584,6 +622,8 @@ def check_archive(rep: Report, docs: Dict[str, Any], receipt: Dict[str, Any], ro
             "no baseline archive row was dropped (other than the %d legacy KEV rows being replaced)" % len(old_kev) if not lost
             else "%d baseline archive row(s) are missing from the candidate" % len(lost),
             lost=lost[:10], baseline_rows=len(base), changed_rows=changed, legacy_kev_rows=len(old_kev))
+    if tlp is not None and policy is not None:
+        archive_detail(rep, tlp, policy, base, arch, roster)
     return arch
 
 
@@ -731,7 +771,7 @@ def audit(stage: Path, repo: Path, baseline: Optional[Path] = None, expected: in
     if len(docs) != len(OBJECTS):
         return rep
     canonical = check_roster(rep, docs, expected)
-    archive_rows = check_archive(rep, docs, receipt, canonical, baseline)
+    archive_rows = check_archive(rep, docs, receipt, canonical, baseline, mods["tlp_policy"], policy)
     check_customer_delta(rep, canonical, baseline_canonical)
     check_projection(rep, mods["tlp_policy"], policy, canonical, archive_rows)
     check_severity(rep, mods["severity_epss_truth"], docs, canonical)
