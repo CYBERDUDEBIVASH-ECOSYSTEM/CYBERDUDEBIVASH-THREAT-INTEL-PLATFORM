@@ -92,6 +92,7 @@ import { handleP38SchemaRegistry, handleP38FeedGovernance, handleP38SchemaDrift,
 import { handleP40SourceRegistry, handleP40SourceDetail, handleP40SourceHealth, handleP40Licensing, handleP40Coverage, handleP40Waves, handleP40Certification, handleP40Metrics, handleP40Dashboard, handleP40Observability, _loadRegistry as loadP40SourceRegistry } from './p40-handlers.js';
 import { handleRxPubA0ReportsIdentity, handleRxPubA0Observability } from './rx-pub-a0-handlers.js';
 import { handleP41Capabilities, handleP41CapabilityDetail, handleP41Observability } from './p41-handlers.js';
+import { routeAdvisoryPdf } from './advisory-pdf-delivery.js';
 import { evaluatePublicationGate, isCustomerReady, buildGateRejectedResponseBody, buildUnresolvableReportResponseBody } from './publication-gate.js';
 import { loadCertificationIndex, persistCertificationRecords, resolveCertification, CERTIFICATION_POLICY_VERSION } from './certification-registry.js';
 import { routeEnterpriseEndpoint } from './enterprise-endpoints.js';
@@ -7971,6 +7972,18 @@ async function handleRequest(request, env, ctx) {
     return new Response(buildReportsSitemapXml(catalog.reports), {
       status: 200,
       headers: { ...CORS_HEADERS, ...SECURITY_HEADERS, "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" },
+    });
+  }
+
+  // Dedicated paid PDF route; disabled until artifact certification is provisioned.
+  if (path.startsWith("/reports/pdf/")) {
+    return await routeAdvisoryPdf(request, path, env, auth, {
+      findItem: id => findItemBySlug(env, id),
+      isPublic: publicTlpJsonVerified,
+      isReady: item => evaluatePublicationGate(item).customer_ready === true,
+      allowed: a => [TIERS.PRO, TIERS.ENTERPRISE, TIERS.MSSP].includes(a.tier)
+        && resolveEntitlement(ctx, env, "intel_manifest_full", a, true).allowed
+        && resolveEntitlement(ctx, env, "report_full", a, true).allowed,
     });
   }
 
