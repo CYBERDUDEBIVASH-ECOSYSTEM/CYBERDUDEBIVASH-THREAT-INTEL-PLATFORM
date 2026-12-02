@@ -22,9 +22,10 @@ GATES = CFG["gates"]
 CI = yaml.safe_load((WF / "ci.yml").read_text(encoding="utf-8"))
 CI_ON = CI.get(True, CI.get("on"))
 
-# Frozen routing: the path lists were extracted verbatim from the original workflows. Changing routing is a deliberate,
+# Frozen routing: the path lists were extracted from the original workflows (PR 5 added the two gates frontend_integrity and
+# repository_integrity, and routed the frontend registry, its script and its workflow file, which the original filter missed). Changing routing is a deliberate,
 # reviewed act: edit config/ci_gates.json and this digest together.
-ROUTING_SHA256 = "10bd4ee6d1c7702f894feebc7416e61af3f94620815b6fb36116659be9b979a9"
+ROUTING_SHA256 = "ee956c990df38750ab95b334066155e3a593bbedd874bd1ad07ec93bfe97b75b"
 SHA_PIN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}(\s+#.*)?$")
 SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)")
 
@@ -43,7 +44,8 @@ def test_routing_is_frozen():
 def test_gate_is_a_reusable_workflow_with_no_automatic_trigger_and_no_concurrency(gate):
     doc, on = load(GATES[gate]["workflow"])
     assert "workflow_call" in on, "ci.yml cannot call it"
-    assert set(on) <= {"workflow_call", "workflow_dispatch"}, f"extra triggers would double-run it: {set(on)}"
+    allowed = {"workflow_call", "workflow_dispatch"} | ({"schedule"} if GATES[gate].get("keeps_schedule") else set())
+    assert set(on) <= allowed, f"extra triggers would double-run it: {set(on)}"
     assert "concurrency" not in doc, "workflow-level concurrency collides with the sibling gates inside one CI run"
     for jid, job in (doc.get("jobs") or {}).items():
         assert "concurrency" not in job, f"{jid}: job-level concurrency collides inside one CI run"
@@ -130,7 +132,9 @@ def test_no_other_workflow_still_triggers_these_gates_automatically():
     """A second trigger would run a gate twice per commit (once alone, once through ci.yml)."""
     for entry in GATES.values():
         _, on = load(entry["workflow"])
-        assert not {"push", "pull_request", "pull_request_target", "schedule", "workflow_run", "repository_dispatch"} & set(on)
+        banned = {"push", "pull_request", "pull_request_target", "workflow_run", "repository_dispatch", "release"}
+        banned |= set() if entry.get("keeps_schedule") else {"schedule"}
+        assert not banned & set(on)
 
 
 def test_the_router_script_and_config_referenced_by_ci_exist():

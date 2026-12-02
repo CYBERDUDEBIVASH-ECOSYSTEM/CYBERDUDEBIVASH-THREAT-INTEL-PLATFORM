@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "Path routing for the consolidated CI workflow (.github/workflows/ci.yml). Each gate is a reusable workflow that ci.yml calls only when a changed file matches its paths for the triggering event. `paths: null` = every change; an absent event = the gate never runs on that event. The lists were extracted verbatim from each gate's original `pull_request`/`push` filters (GitHub path-filter syntax: ** crosses directories, * does not). Edit through a reviewed PR; the ratchet tests fail if routing and workflows disagree.",
+  "description": "Path routing for the consolidated CI workflow (.github/workflows/ci.yml). Each gate is a reusable workflow that ci.yml calls only when a changed file matches its paths for the triggering event. `paths: null` = every change; an absent event = the gate never runs on that event. The lists were extracted from each gate's original `pull_request`/`push` filters (frontend_integrity additionally routes its registry, script and workflow file, which the original filter missed) (GitHub path-filter syntax: ** crosses directories, * does not). Edit through a reviewed PR; the ratchet tests fail if routing and workflows disagree. A gate with `keeps_schedule: true` may also keep its own weekly `schedule` trigger.",
   "always_run_paths": [
     ".github/workflows/ci.yml",
     "config/ci_gates.json",
@@ -14,6 +14,41 @@
       },
       "push": {
         "paths": null
+      }
+    },
+    "frontend_integrity": {
+      "workflow": "frontend-integrity-sync.yml",
+      "pull_request": {
+        "paths": [
+          "index.html",
+          "js/api_adapter.js",
+          "js/card_renderer.js",
+          "js/card_renderer_integration.js",
+          "js/sla-monitor.js",
+          "css/card_renderer_styles.css",
+          "css/homepage-design-system.css",
+          "js/homepage-dashboard-engine.js",
+          "js/customer-report-catalog-view.js",
+          "config/frontend_checksums.json",
+          "scripts/frontend_integrity.py",
+          ".github/workflows/frontend-integrity-sync.yml"
+        ]
+      },
+      "push": {
+        "paths": [
+          "index.html",
+          "js/api_adapter.js",
+          "js/card_renderer.js",
+          "js/card_renderer_integration.js",
+          "js/sla-monitor.js",
+          "css/card_renderer_styles.css",
+          "css/homepage-design-system.css",
+          "js/homepage-dashboard-engine.js",
+          "js/customer-report-catalog-view.js",
+          "config/frontend_checksums.json",
+          "scripts/frontend_integrity.py",
+          ".github/workflows/frontend-integrity-sync.yml"
+        ]
       }
     },
     "gateway_js_sast": {
@@ -160,6 +195,25 @@
       "push": {
         "paths": null
       }
+    },
+    "repository_integrity": {
+      "workflow": "repository-integrity-check.yml",
+      "push": {
+        "paths": [
+          "production_manifest.yaml",
+          "COMPONENT_REGISTRY.json",
+          "REPOSITORY_STATUS.md",
+          "PRODUCTION_RUNTIME.md",
+          "LEGACY_COMPONENTS.md",
+          "TRANSFORMATION_STATUS.md",
+          "ARCHITECTURE_DECISIONS.md",
+          "workers/**/wrangler.toml",
+          ".github/workflows/**",
+          "scripts/validate_canonical_docs.py",
+          "scripts/detect_repository_drift.py"
+        ]
+      },
+      "keeps_schedule": true
     },
     "revenue_manual_payment_authority": {
       "workflow": "revenue-manual-payment-authority-gate.yml",

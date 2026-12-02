@@ -55,168 +55,51 @@
 # it never touches Worker deployment, secrets, or the protected files' content.
 # =============================================================================
 
+# =============================================================================
+# CONSOLIDATED + MADE READ-ONLY (Actions strict profile v2, PR 5, 2026-12-02)
+# =============================================================================
+# This gate is now a REUSABLE workflow called by .github/workflows/ci.yml (path-routed by config/ci_gates.json), one run
+# for the whole change instead of a run of its own. Two deliberate changes, recorded here as the deprecation notice:
+#   * the `sync-on-pr` job (a bot that regenerated config/frontend_checksums.json and PUSHED a commit onto the PR branch with
+#     contents: write) is REMOVED. The strict profile forbids bots that push commits (every push is another run, and a write
+#     token on a PR job is the largest permission in the repository's CI). Replacement: the PR author regenerates locally
+#     with `python3 scripts/frontend_integrity.py generate` and commits config/frontend_checksums.json; this gate now FAILS
+#     with that exact instruction instead of fixing the registry behind the author's back. The old job is in git history.
+#   * the push-to-main backstop and the pull-request check are one read-only `verify` job.
+# Do not re-add push/pull_request triggers, workflow-level or job-level `concurrency` (inside a called workflow
+# `github.workflow` is the caller's name), or any write permission here.
+# =============================================================================
+
 name: frontend-integrity-sync v201.0
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'index.html'
-      - 'js/api_adapter.js'
-      - 'js/card_renderer.js'
-      - 'js/card_renderer_integration.js'
-      - 'js/sla-monitor.js'
-      - 'css/card_renderer_styles.css'
-      - 'css/homepage-design-system.css'
-      - 'js/homepage-dashboard-engine.js'
-      - 'js/customer-report-catalog-view.js'
-  push:
-    branches: [main]
-    paths:
-      - 'index.html'
-      - 'js/api_adapter.js'
-      - 'js/card_renderer.js'
-      - 'js/card_renderer_integration.js'
-      - 'js/sla-monitor.js'
-      - 'css/card_renderer_styles.css'
-      - 'css/homepage-design-system.css'
-      - 'js/homepage-dashboard-engine.js'
-      - 'js/customer-report-catalog-view.js'
+  workflow_call:
   workflow_dispatch: {}
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 permissions:
-  # P0 (2026-09-10, public-repo zero-trust): narrowed from a workflow-wide
-  # contents: write. Only `sync-on-pr` commits+pushes the regenerated
-  # registry back onto the PR branch; `verify-on-push-to-main` is already
-  # documented above (see its own header comment) as a deliberately
-  # read-only backstop that "never attempts to write". sync-on-pr now
-  # declares its own job-level contents: write below instead.
   contents: read
 
 jobs:
-  # ---------------------------------------------------------------------------
-  # Primary path: regenerate the registry on the PR's own branch, before
-  # merge. Runs on every push to a PR touching a protected asset.
-  # ---------------------------------------------------------------------------
-  sync-on-pr:
-    name: Regenerate frontend checksum registry (pre-merge)
+  verify-registry:
+    name: Verify frontend checksum registry is in sync
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: write
-    # Same-repo PRs only: a fork's GITHUB_TOKEN can't push back to the fork's
-    # branch (GitHub's own security default), and this repo doesn't take
-    # fork contributions today -- fails clean (skipped) rather than red for
-    # the one case this can't fix. Also: never react to its own push, or a
-    # commit made with GITHUB_TOKEN would retrigger this job forever.
-    if: >
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.actor != 'github-actions[bot]'
-    concurrency:
-      # Per-PR, not global: a newer push to THIS PR should supersede an
-      # in-flight sync of an older commit on it, but must never block (or be
-      # blocked by) another PR's own sync.
-      group: frontend-integrity-sync-pr-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
     steps:
-      - name: Checkout PR head branch
+      - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.head_ref }}
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Setup Python 3.11
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
 
-      - name: Regenerate and verify registry
-        run: |
-          python3 scripts/frontend_integrity.py generate
-          python3 scripts/frontend_integrity.py verify
-
-      - name: Commit and push onto this PR's own branch if the registry changed
-        env:
-          # A branch name is attacker-influenced text (git allows $, ( ) and ; in ref names): data, never shell source.
-          HEAD_REF: ${{ github.head_ref }}
-        run: |
-          git config user.name "CYBERDUDEBIVASH"
-          git config user.email "bivash@cyberdudebivash.com"
-
-          git add config/frontend_checksums.json
-          if git diff --cached --quiet config/frontend_checksums.json; then
-            echo "Registry already up to date -- nothing to commit."
-            exit 0
-          fi
-          # P0 FIX (release convergence): deliberately no [skip ci] here.
-          # GitHub's skip-ci commit-message scan applies to push AND
-          # pull_request events, and on a squash-merge every constituent
-          # commit's message -- including this one -- is concatenated into
-          # the single merge commit landing on main. A tag meant only to
-          # silence a second CI pass on THIS open PR was therefore also
-          # silencing pages-fast-publish.yml's push/pull_request(closed)
-          # deploy triggers on every merge whose PR happened to touch a
-          # protected frontend asset (confirmed: PR #325 and #323 both
-          # carry this exact sub-commit and both silently failed to deploy).
-          # config/frontend_checksums.json alone doesn't match any other
-          # workflow's path filter except two intentionally-unfiltered
-          # governance gates that are *supposed* to run on every push to
-          # main, so there is no expensive pipeline left to protect here.
-          git commit -m "ci(frontend-integrity): resync checksum registry"
-
-          # The PR branch itself (not main) is the push target, so GH013
-          # never applies here -- the only reason to retry is an ordinary
-          # push race against a human pushing to the same PR branch at the
-          # same time, not a rejected-by-ruleset push.
-          for attempt in 1 2 3; do
-            if git push origin "HEAD:${HEAD_REF}"; then
-              echo "Pushed onto ${HEAD_REF} on attempt ${attempt}."
-              exit 0
-            fi
-            echo "Push attempt ${attempt} failed (branch moved) -- rebasing onto the latest and retrying."
-            git fetch origin "${HEAD_REF}"
-            git rebase "origin/${HEAD_REF}" || {
-              echo "FATAL: rebase conflict resyncing the registry -- resolve manually." >&2
-              exit 1
-            }
-            sleep $((attempt * 2))
-          done
-
-          echo "FATAL: could not push the regenerated registry after 3 attempts." >&2
-          exit 1
-
-  # ---------------------------------------------------------------------------
-  # Backstop: read-only. Confirms whatever just landed on main is still in
-  # sync. Never attempts to write -- direct push to main is blocked by the
-  # GH013 ruleset and Actions can't open PRs in this repo (see header), so a
-  # write attempt here could only ever fail; a clear, actionable failure from
-  # `verify` is strictly more useful than a doomed remediation attempt.
-  # ---------------------------------------------------------------------------
-  verify-on-push-to-main:
-    name: Verify registry is in sync (post-merge backstop)
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    steps:
-      - name: Checkout main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-
-      - name: Setup Python 3.11
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.11'
-
-      - name: Verify registry matches current main
+      - name: Verify registry matches the protected frontend assets
         run: python3 scripts/frontend_integrity.py verify
 
       - name: Remediation guidance
         if: failure()
         run: |
-          echo "::error::Registry drift reached main outside a synced PR -- open any PR touching a protected asset (or an empty commit re-touching one) to let sync-on-pr above resync it, then merge." >&2
+          echo "::error::config/frontend_checksums.json does not match the protected frontend assets. Run 'python3 scripts/frontend_integrity.py generate' locally and commit config/frontend_checksums.json to this branch."

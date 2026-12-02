@@ -1,7 +1,7 @@
 # =============================================================================
 # CI -- the ONE automatic gate workflow (Actions strict profile v2, PR 4)
 # =============================================================================
-# Replaces nine separate gate workflows that each fired on every pull-request commit and push to main.
+# Replaces eleven separate gate workflows that each fired on every pull-request commit and push to main.
 # This single run routes the change (ops/ci/route_gates.py + config/ci_gates.json, fail-open) and calls only the
 # reusable gate workflows whose original path filters match. Each gate keeps its own file and logic
 # (.github/workflows/<gate>.yml, now `workflow_call` + `workflow_dispatch`); nothing was copied.
@@ -47,6 +47,8 @@ jobs:
       revenue_manual_payment_authority: ${{ steps.route.outputs.revenue_manual_payment_authority }}
       sentinel_branding: ${{ steps.route.outputs.sentinel_branding }}
       swarm_live_regression: ${{ steps.route.outputs.swarm_live_regression }}
+      frontend_integrity: ${{ steps.route.outputs.frontend_integrity }}
+      repository_integrity: ${{ steps.route.outputs.repository_integrity }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -123,10 +125,21 @@ jobs:
     if: needs.changes.outputs.swarm_live_regression == 'true'
     uses: ./.github/workflows/swarm-live-regression-gate.yml
 
+  frontend_integrity:
+    name: frontend-integrity-sync
+    needs: changes
+    if: needs.changes.outputs.frontend_integrity == 'true'
+    uses: ./.github/workflows/frontend-integrity-sync.yml
+  repository_integrity:
+    name: repository-integrity-check
+    needs: changes
+    if: needs.changes.outputs.repository_integrity == 'true'
+    uses: ./.github/workflows/repository-integrity-check.yml
+
   ci_result:
     name: CI result
     if: always()
-    needs: [changes, access_governance, gateway_js_sast, intel_gateway_regression, p0_eicc_premerge, r2_finops_regression, report_generator_regression, revenue_manual_payment_authority, sentinel_branding, swarm_live_regression]
+    needs: [changes, access_governance, gateway_js_sast, intel_gateway_regression, p0_eicc_premerge, r2_finops_regression, report_generator_regression, revenue_manual_payment_authority, sentinel_branding, swarm_live_regression, frontend_integrity, repository_integrity]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

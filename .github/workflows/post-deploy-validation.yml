@@ -4,14 +4,10 @@ name: "SENTINEL APEX -- Post-Deploy Validation v201.0"
 # Validates all production gates. Fails loudly if any hard gate is violated.
 # This is the final safety net before the platform is declared OPERATIONAL.
 
+# DEPRECATED AUTOMATIC TRIGGER (Actions strict profile v2, PR 5, 2026-12-02): removed trigger(s): workflow_run (deploy-worker, completed).
+# deploy-worker is manual-only, so this chain never fired automatically; it stays runnable by hand (workflow_dispatch).
+# Do not re-add it; see docs/ops/ACTIONS_STRICT_PROFILE_V2.md.
 on:
-  workflow_run:
-    # v184.0 FIX: corrected workflow name from "SENTINEL APEX -- Worker Deploy"
-    # to "deploy-worker" (the actual name field in deploy-worker.yml).
-    # Previous name caused post-deploy validation to NEVER auto-trigger.
-    workflows: ["deploy-worker"]
-    types:
-      - completed
   workflow_dispatch:
     # Manual re-validation entry point. workflow_run alone only sees deploys
     # that go through deploy-worker.yml -- it cannot see a Wrangler CLI

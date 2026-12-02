@@ -172,6 +172,14 @@ def _is_automatic(wf: dict) -> bool:
     return any(t in wf["on"] for t in AUTOMATIC if t != "workflow_call")
 
 
+EVENT_DRIVEN = ("push", "pull_request", "pull_request_target", "workflow_run", "repository_dispatch", "release")
+
+
+def _is_event_driven(wf: dict) -> bool:
+    """Can runs overlap? A schedule-only workflow (weekly) cannot pile up, so it needs no concurrency group."""
+    return any(t in wf["on"] for t in EVENT_DRIVEN)
+
+
 def _is_invoked(wf: dict) -> bool:
     return "workflow_call" in wf["on"]
 
@@ -266,7 +274,7 @@ def measure(workflows: list, model: dict) -> tuple:
             # Inside a reusable workflow `github.workflow` is the CALLER's name, so a per-gate group collides with its siblings.
             m["invoked_with_concurrency"] += 1
         if _is_automatic(wf) or _is_invoked(wf):
-            if _is_automatic(wf) and not _has_concurrency(wf):
+            if _is_event_driven(wf) and not _has_concurrency(wf):
                 m["automatic_without_concurrency"] += 1
             for jid, job in _jobs(wf).items():
                 if "uses" in job:       # reusable-workflow call: limits live in the callee

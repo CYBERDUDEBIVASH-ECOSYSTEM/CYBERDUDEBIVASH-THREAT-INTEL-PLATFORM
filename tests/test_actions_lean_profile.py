@@ -44,6 +44,9 @@ MANUAL_ONLY = {
     "automated-backup.yml", "commercial-customer-ops-certification.yml", "telegram-revenue.yml",
     "lead_autoresponder.yml", "report-engine.yml", "weekly-analyst-briefing.yml",
     "storage-governance.yml", "storage-lifecycle-governance.yml",
+    # PR 5 (strict profile v2): automatic triggers removed; runnable by hand only
+    "platform-build-deploy.yml", "post-deploy-validation.yml", "master-deployment-orchestrator.yml",
+    "malware-customer-benchmark.yml",
 }
 
 # Workflows that may keep automatic triggers: CI gates, security, SBOM, site/Worker deploy and the
@@ -53,16 +56,14 @@ AUTOMATIC_ALLOWED = {
     "access-governance-gate.yml", "intel-gateway-regression-gate.yml", "report-generator-regression-gate.yml",
     "gateway-js-sast-gate.yml", "sast-security-scan.yml", "r2-finops-regression-gate.yml",
     "p0-eicc-premerge-gate.yml", "frontend-integrity-sync.yml", "swarm-live-regression-gate.yml",
-    "sbom-generation.yml", "repository-integrity-check.yml", "platform-build-deploy.yml",
+    "sbom-generation.yml", "repository-integrity-check.yml",
     "sentinel-branding-check.yml", "revenue-manual-payment-authority-gate.yml",
-    "pages-fast-publish.yml", "post-deploy-validation.yml",
+    "pages-fast-publish.yml",
     # ci.yml is the ONE automatic CI workflow (strict profile v2 PR 4). It calls the nine path-routed gates above as reusable
     # workflows (their own push/pull_request triggers were removed); tests/test_ci_consolidation.py enforces the wiring.
     "ci.yml",
     # revenue-orchestrator keeps only its repository_dispatch trigger (schedule removed, strict profile v2 PR 2)
     "revenue-orchestrator.yml",
-    # inert: workflow_run targets that only fire when another (manual-only) workflow runs
-    "master-deployment-orchestrator.yml", "malware-customer-benchmark.yml",
 }
 
 

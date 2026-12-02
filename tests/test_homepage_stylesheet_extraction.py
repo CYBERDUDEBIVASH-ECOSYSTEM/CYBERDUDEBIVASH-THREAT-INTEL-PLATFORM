@@ -150,12 +150,13 @@ def test_extracted_files_keep_integrity_protection():
     spec = importlib.util.spec_from_file_location("fi", REPO / "scripts" / "frontend_integrity.py")
     fi = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fi)
-    wf = yaml.safe_load((REPO / ".github" / "workflows" / "frontend-integrity-sync.yml").read_text(encoding="utf-8"))
-    on = wf.get("on") or wf.get(True)
+    # The gate is a reusable workflow called by ci.yml since the strict-profile consolidation; routing lives in config/ci_gates.json.
+    import json
+    gate = json.loads((REPO / "config" / "ci_gates.json").read_text(encoding="utf-8"))["gates"]["frontend_integrity"]
     for rel in (CSS_REL, JS_REL):
         assert rel in fi.PROTECTED_ASSETS
         for event in ("pull_request", "push"):
-            assert rel in on[event]["paths"], f"frontend-integrity-sync {event} paths must include {rel}"
+            assert rel in gate[event]["paths"], f"frontend_integrity {event} routing must include {rel}"
 
 
 def test_extracted_files_ship_in_dist():

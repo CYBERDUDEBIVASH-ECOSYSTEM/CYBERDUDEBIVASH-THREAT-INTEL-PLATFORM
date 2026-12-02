@@ -121,11 +121,30 @@ Result: scheduled runs/day 8.0 -> about 0.43. Converted workflows keep `workflow
 * Facts established from the repository and live responses: the ruleset on `main` requires no status checks and no reviews; the static site is
   GitHub Pages (`gh-pages`, `CNAME`) behind Cloudflare and has not been deployed since 2026-11-26.
 
-### PR 5: remaining fan-out (needs the owner's call on two workflows)
+### PR 5: the fan-out mandate is met
 
-Fold `sast-security-scan` and `frontend-integrity-sync` (convert its bot commit to a check plus a local regeneration command) into `ci.yml`, move
-the `push`-to-main triggers of the weekly-hygiene workflows to schedule only, and make `malware-customer-benchmark` manual. Target: <= 2 runs per
-PR commit and per push to `main`.
+| Metric (worst case, 20 PR commits + 6 main pushes/day) | Start | Now | Target |
+|---|---|---|---|
+| Runs per PR commit | 12 | **2** (`ci.yml`, `sast-security-scan`) | <= 2 |
+| Runs per push to `main` | 15 | **2** (`ci.yml`, `pages-fast-publish`) | <= 2 |
+| Scheduled runs per day | 8.0 | **0.43** | <= 1 |
+| Estimated runs per day | 338 | **52.4** | <= 60 |
+
+* `frontend-integrity-sync` and `repository-integrity-check` are now gates of `ci.yml` (11 gates in all). The frontend gate lost its **bot that
+  pushed commits onto PR branches** (`contents: write`): it is read-only now and fails with the exact local command
+  (`python3 scripts/frontend_integrity.py generate`, then commit `config/frontend_checksums.json`). Its routing also gained the registry, the
+  script and its own workflow file, which the original path filter missed.
+* Automatic triggers removed (workflows stay runnable by hand): `malware-customer-benchmark` (push; it uses threat-feed credentials, so it is a
+  runtime function), `platform-build-deploy` (push/PR), `master-deployment-orchestrator` and `post-deploy-validation` (workflow_run chains
+  that never fired because `deploy-worker` is manual-only), the push triggers of `sbom-generation` and `repository-integrity-check`
+  (weekly schedule and release remain), and `main` from `sast-security-scan`'s push trigger (every change already ran it as a pull request, and
+  the weekly full scan remains; `develop` and `release/**` keep their push scan).
+* Allowed to fire automatically on day one: `ci.yml`, `pages-fast-publish`, `sast-security-scan`, `sbom-generation`, `repository-integrity-check`
+  (`revenue-orchestrator` keeps only its `repository_dispatch`, disabled on day one until the owner says who dispatches).
+* `actions/checkout` and `actions/setup-node` in `sentinel-branding-check` are now pinned to full commit SHAs.
+* Still open against the mandate: secrets used by automatic/invoked workflows 3 (target 0: the r2-finops Telegram notifier, Semgrep, revenue-orchestrator),
+  `repository_dispatch` chain 1, and one job with a 40 minute worst case (SAST's scheduled full-history secret scan). Also, `pages-fast-publish`
+  also fires on a merged pull request in addition to the push (real volume +1 per merge; it is the site deploy, so it is left alone).
 
 ### Operating discipline (applies to people and agents)
 

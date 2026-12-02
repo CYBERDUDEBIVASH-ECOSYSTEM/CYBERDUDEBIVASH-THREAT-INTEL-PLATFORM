@@ -19,7 +19,7 @@ change with the repository owner.
 * Ruleset `SENTINEL APEX Production Main Protection` (id 21556637) enforces only "no deletion" and "linear history". **There are no required status checks and no required reviews**, so nothing blocks a merge when a gate fails. Fix it on the new repo (step 9).
 * Site deploy = `pages-fast-publish.yml` (push to `main`, path-filtered, then a headless-browser smoke test, then publish to `gh-pages`).
 * The Worker's `/api/ai/<file>` proxy reads R2 first and falls back to `raw.githubusercontent.com/cyberdudebivash-pvt-ltd/...` (an organisation path, `workers/intel-gateway/src/index.js`). That fallback needs its own small PR after the move.
-* After PR 4 only 11 workflows have automatic triggers; `config/actions_budget.json` -> `automatic_allowlist` names the 6 allowed on day one.
+* After PR 5 only 6 workflows have automatic triggers; `config/actions_budget.json` -> `automatic_allowlist` names the 5 allowed on day one (`revenue-orchestrator` is disabled until the owner says who dispatches to it).
 * One more hidden volume source to watch: Dependabot "Graph Update" runs (queued runs of that name appeared in the Nov 14-16 inventory). They are Actions runs; the usage guard counts them.
 
 ## Steps (O = owner, C = Claude)
@@ -53,7 +53,7 @@ change with the repository owner.
    ```
    $N='cdbsentinelapex/CYBERDUDEBIVASH-THREAT-INTEL-PLATFORM'
    C:\CDB\tools-venv\Scripts\python.exe ops\actions_budget\apply_actions_profile.py --repo $N            # dry-run: prints the plan
-   C:\CDB\tools-venv\Scripts\python.exe ops\actions_budget\apply_actions_profile.py --repo $N --apply    # disables the 5 non-allowlisted automatic workflows
+   C:\CDB\tools-venv\Scripts\python.exe ops\actions_budget\apply_actions_profile.py --repo $N --apply    # disables the non-allowlisted automatic workflows (revenue-orchestrator)
    ```
    If Actions is still disabled at repository level on arrival, keep it disabled until the plan above is applied, then enable it
    (Settings -> Actions -> General -> "Allow ... actions" restricted to GitHub-owned and SHA-pinned; workflow permissions
@@ -73,7 +73,7 @@ change with the repository owner.
 
 **D. Close the loop (same day)**
 
-12. C (PR after the transfer): `config/factory/jobs.json` `settings.actions_usage.repo` -> the new path; the Worker raw-GitHub fallback path;
+12. C (done in PR 5): `config/factory/jobs.json` `settings.actions_usage.repo` -> the new path. Still to do: the Worker raw-GitHub fallback path;
     documentation links (the 66 files with an older owner name are cosmetic).
 13. O (host): `git -C C:\CDB\repos\CYBERDUDEBIVASH-THREAT-INTEL-PLATFORM remote set-url origin https://github.com/cdbsentinelapex/CYBERDUDEBIVASH-THREAT-INTEL-PLATFORM.git`.
     Pinned host scripts that name `CYBERDUDEBIVASH-ECOSYSTEM/...` in `gh api` calls take the repository as a string; update at use. The QA
@@ -82,9 +82,8 @@ change with the repository owner.
 
 ## Strict profile on the new account (P0 rules that must hold from minute zero)
 
-* Only the allowlisted workflows may fire automatically: `ci.yml`, `pages-fast-publish.yml`, `sast-security-scan.yml`,
-  `sbom-generation.yml`, `repository-integrity-check.yml`, `frontend-integrity-sync.yml`. The script disables the rest on day one:
-  `malware-customer-benchmark`, `master-deployment-orchestrator`, `platform-build-deploy`, `post-deploy-validation`, `revenue-orchestrator`.
+* Only the allowlisted workflows may fire automatically: `ci.yml`, `pages-fast-publish.yml`, `sast-security-scan.yml`, `sbom-generation.yml`,
+  `repository-integrity-check.yml`. The script disables the rest on day one (`revenue-orchestrator`, which has only a `repository_dispatch` trigger).
 * Zero scheduled customer-operations jobs (they stay on the local factory); scheduled runs are limited to the three weekly hygiene workflows.
 * No secrets in CI. Do not copy `CF_*`, `AWS_*`, backup or Telegram secrets into the new repository. Cloudflare deploys stay on the host.
 * Circuit breaker on: 150 runs/day cap, alert at 75 and 120, burst limit 40/hour; the ratchet tests fail any PR that raises usage.

@@ -92,8 +92,10 @@ on:
   # each expensive scanner's own `if:` condition, so an unrelated PR still
   # doesn't pay for a full Bandit/pip-audit/Semgrep run -- it just always
   # gets a real, deterministic SAST Gate result instead of never running.
+  # PR 5 (Actions strict profile v2): `main` removed from the push trigger. Every change reaches main through a pull request
+  # that already ran this scan, and the weekly schedule below re-scans everything; develop and release/** keep their push scan.
   push:
-    branches: [main, develop, "release/**"]
+    branches: [develop, "release/**"]
     paths:
       - "agent/**"
       - "api/**.py"

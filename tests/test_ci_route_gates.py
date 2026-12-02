@@ -57,9 +57,10 @@ def run(event, changed):
     return {k for k, v in rg.route(CFG, event, changed).items() if v}
 
 
-def test_every_original_gate_is_routed():
-    assert ALL == {"access_governance", "gateway_js_sast", "intel_gateway_regression", "p0_eicc_premerge", "r2_finops_regression",
-                   "report_generator_regression", "revenue_manual_payment_authority", "sentinel_branding", "swarm_live_regression"}
+def test_every_gate_is_routed():
+    assert ALL == {"access_governance", "frontend_integrity", "gateway_js_sast", "intel_gateway_regression", "p0_eicc_premerge",
+                   "r2_finops_regression", "report_generator_regression", "repository_integrity", "revenue_manual_payment_authority",
+                   "sentinel_branding", "swarm_live_regression"}
 
 
 def test_a_docs_only_pull_request_runs_only_the_gates_that_were_never_path_filtered():
@@ -195,3 +196,18 @@ def test_ci_result_cli(monkeypatch, capsys):
     assert ci_result.main() == 2
     monkeypatch.setenv("NEEDS_JSON", json.dumps(ev(changes="success", a="failure")))
     assert ci_result.main() == 1
+
+
+def test_frontend_integrity_routes_on_its_assets_its_registry_and_its_script():
+    for path in ("index.html", "js/api_adapter.js", "config/frontend_checksums.json", "scripts/frontend_integrity.py"):
+        assert "frontend_integrity" in run("pull_request", [path]) and "frontend_integrity" in run("push", [path]), path
+    assert "frontend_integrity" not in run("pull_request", ["docs/ops/README.md"])
+
+
+def test_repository_integrity_is_a_push_only_gate_and_keeps_its_own_weekly_schedule():
+    assert "pull_request" not in CFG["gates"]["repository_integrity"] and CFG["gates"]["repository_integrity"]["keeps_schedule"] is True
+    assert "repository_integrity" in run("push", [".github/workflows/ci.yml"])          # always-run path
+    assert "repository_integrity" in run("push", ["production_manifest.yaml"])
+    assert "repository_integrity" in run("push", ["workers/intel-gateway/wrangler.toml"])
+    assert "repository_integrity" not in run("push", ["docs/ops/README.md"])
+    assert "repository_integrity" not in run("pull_request", ["production_manifest.yaml"])

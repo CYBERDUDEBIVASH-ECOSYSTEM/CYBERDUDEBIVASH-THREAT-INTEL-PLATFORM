@@ -41,19 +41,19 @@ MANDATE_TARGETS = {
     "invoked_with_concurrency": 0,
 }
 # The highest ceilings ever allowed. PR 1 measured 2026-12-02 (338 est/day); PR 2 (scheduled workflows leave
-# Actions) lowered five of them; PR 3 (concurrency on the last three gates) lowered one more; PR 4 (one consolidated CI workflow) lowered three. Config ceilings must be <= these.
+# Actions) lowered five of them; PR 3 (concurrency on the last three gates) lowered one more; PR 4 (one consolidated CI workflow) lowered three; PR 5 met the fan-out mandate (2 per PR commit, 2 per main push). Config ceilings must be <= these.
 # Lower them together, never raise.
 LEGACY_CEILINGS = {
     "scheduled_runs_per_day": 0.429,
-    "runs_per_pr_commit": 4,
-    "runs_per_main_push": 8,
-    "est_runs_per_day": 128.43,
+    "runs_per_pr_commit": 2,
+    "runs_per_main_push": 2,
+    "est_runs_per_day": 52.43,
     "automatic_without_concurrency": 0,
     "jobs_without_timeout": 0,
     "jobs_timeout_over_cap": 1,
     "non_ubuntu_jobs": 0,
-    "automatic_workflows_with_secrets": 6,
-    "automatic_chains": 3,
+    "automatic_workflows_with_secrets": 3,
+    "automatic_chains": 1,
     "automatic_recon_keyword": 0,
     "invoked_with_concurrency": 0,
 }
@@ -62,10 +62,9 @@ LEGACY_CEILINGS = {
 # Workflows allowed to fire automatically in a freshly created or transferred repository (apply_actions_profile.py disables the
 # rest on day one). It may only SHRINK. Every other workflow that has an automatic trigger today must be named in
 # DISABLED_ON_DAY_ONE, so a NEW automatic workflow cannot appear without a conscious decision.
-LEGACY_AUTOMATIC_ALLOWLIST = {"ci.yml", "frontend-integrity-sync.yml", "pages-fast-publish.yml", "repository-integrity-check.yml",
-                               "sast-security-scan.yml", "sbom-generation.yml"}
-DISABLED_ON_DAY_ONE = {"malware-customer-benchmark.yml", "master-deployment-orchestrator.yml", "platform-build-deploy.yml",
-                       "post-deploy-validation.yml", "revenue-orchestrator.yml"}
+LEGACY_AUTOMATIC_ALLOWLIST = {"ci.yml", "pages-fast-publish.yml", "repository-integrity-check.yml", "sast-security-scan.yml",
+                               "sbom-generation.yml"}
+DISABLED_ON_DAY_ONE = {"revenue-orchestrator.yml"}  # repository_dispatch only; waits on the owner's answer about who dispatches
 
 
 def test_automatic_allowlist_only_shrinks_and_every_automatic_workflow_is_decided():
@@ -332,3 +331,20 @@ def test_hygiene_rules_still_apply_to_called_workflows(tmp_path):
     """)
     m, _ = ab.measure(ab.load_workflows(tmp_path), MODEL)
     assert m["jobs_without_timeout"] == 1 and m["non_ubuntu_jobs"] == 1
+
+
+def test_a_schedule_only_workflow_needs_no_concurrency_but_an_event_driven_one_does(tmp_path):
+    _write(tmp_path, "weekly.yml", """
+        name: Weekly
+        on: {schedule: [{cron: "0 3 * * 1"}], workflow_dispatch: null}
+        jobs:
+          t: {runs-on: ubuntu-latest, timeout-minutes: 5, steps: [{run: echo ok}]}
+    """)
+    _write(tmp_path, "pushy.yml", """
+        name: Pushy
+        on: {push: {branches: [main]}}
+        jobs:
+          t: {runs-on: ubuntu-latest, timeout-minutes: 5, steps: [{run: echo ok}]}
+    """)
+    m, _ = ab.measure(ab.load_workflows(tmp_path), MODEL)
+    assert m["automatic_without_concurrency"] == 1       # only the push-driven one
