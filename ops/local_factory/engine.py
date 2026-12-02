@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import controls, health as health_mod
+from . import actions_usage as usage_mod, controls, health as health_mod
 from .alerts import Notifier
 from .locking import FileLock
 from .procs import ProcResult, build_env, run_argv
@@ -199,6 +199,8 @@ class Engine:
             return self._watchdog()
         if step.builtin == "verify_live_freshness":
             return self._verify_live()
+        if step.builtin == "actions_usage":
+            return self._actions_usage()
         return self._task_health()
 
     def _max_age(self) -> float:
@@ -264,6 +266,40 @@ class Engine:
             n.notify("freshness-blocked", "critical" if state in (health_mod.CRITICAL, health_mod.EXPIRED) else "warn",
                      "Stale feed and the publish cycle cannot start", "; ".join(blockers), now)
         return "ok", f"{state}: age {int(h.age_seconds)}s; forced={forced}; blockers={blockers}", ""
+
+    def _actions_usage(self) -> Tuple[str, str, str]:
+        """Read-only GitHub Actions run-volume circuit breaker. Alerts only: it never disables a workflow and never fails
+        (a monitor that parks itself after a bad day would go blind exactly when it is needed)."""
+        cfg, now, n = self.reg.settings["actions_usage"], self.svc.clock(), self.svc.notifier
+        if not cfg["repo"]:
+            return "ok", "actions_usage.repo not configured", ""
+        try:
+            limits = usage_mod.load_limits(self.repo / cfg["budget_file"])
+        except usage_mod.UsageConfigError as exc:
+            n.notify("actions-usage-config", "warn", "Actions usage guard has no valid runtime_guard budget", str(exc)[:300], now)
+            return "ok", f"budget unreadable: {exc}"[:200], ""
+        n.resolve("actions-usage-config")
+        s = usage_mod.sample(self.svc.run, cfg["repo"], now, build_env(("GH_TOKEN", "GITHUB_TOKEN")), cwd=str(self.repo))
+        if s.error:
+            n.notify("actions-usage-unavailable", "warn", "Cannot read GitHub Actions run counts from this host", s.error, now)
+            return "ok", f"usage unavailable: {s.error}"[:200], ""
+        n.resolve("actions-usage-unavailable")
+        state, burst, nums = usage_mod.classify(s, limits)
+        fix = ("Owner action: stop the volume now (merge or close pending pull requests, and for each non-essential workflow run "
+               "`gh workflow disable <file> --repo " + cfg["repo"] + "`). The factory never disables workflows itself.")
+        body = (f"{nums['runs_24h']} workflow runs in 24 h = {nums['percent_of_cap']}% of the {nums['cap']}/day cap "
+                f"(warn {nums['warn_at']}, critical {nums['critical_at']}); {nums['runs_1h']} in the last hour "
+                f"(burst limit {nums['hourly_burst_limit']}).")
+        if state == usage_mod.OK:
+            n.resolve("actions-usage")
+        else:
+            n.notify("actions-usage", "critical" if state == usage_mod.CRITICAL else "warn",
+                     f"GitHub Actions usage {state.upper()}: {nums['percent_of_cap']}% of the daily run cap", f"{body} {fix}", now)
+        if burst:
+            n.notify("actions-burst", "critical", f"GitHub Actions burst: {nums['runs_1h']} runs in the last hour", f"{body} {fix}", now)
+        else:
+            n.resolve("actions-burst")
+        return "ok", f"{state}: {nums['runs_24h']}/{nums['cap']} in 24h, {nums['runs_1h']} in 1h" + (" BURST" if burst else ""), ""
 
     def _verify_live(self) -> Tuple[str, str, str]:
         h, state, max_age = self._probe()

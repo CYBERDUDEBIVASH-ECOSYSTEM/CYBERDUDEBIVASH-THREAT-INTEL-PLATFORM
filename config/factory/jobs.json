@@ -13,6 +13,7 @@
       "C:\\Users\\CDB-APEX-Worker\\AppData\\Local\\CDB-APEX\\ops-controller-v1\\STOP"
     ],
     "alerts": {"repeat_warn_minutes": 60, "repeat_critical_minutes": 30},
+    "actions_usage": {"repo": "CYBERDUDEBIVASH-ECOSYSTEM/CYBERDUDEBIVASH-THREAT-INTEL-PLATFORM", "budget_file": "config/actions_budget.json"},
     "watched_tasks": [
       {"name": "CDB-APEX-GUARDIAN-V1", "max_age_minutes": 15},
       {"name": "CDB-APEX-INTEL-FRESHNESS-V1", "max_age_minutes": 60, "ok_results": [0, 2, 3]},
@@ -34,6 +35,13 @@
       "tier": "P1", "class": "read_only", "lane": "fast", "enabled": true,
       "interval_minutes": 30, "lock_group": "factory-fast", "timeout_s": 180,
       "steps": [{"id": "tasks", "kind": "builtin", "builtin": "task_health", "timeout_s": 150}]
+    },
+    {
+      "id": "actions-usage-guard",
+      "description": "GitHub Actions run-volume circuit breaker: count workflow runs (last 24 h and last hour) with read-only `gh api` GETs and alert at 50% / 80% of the daily cap or on an hourly burst (cap in config/actions_budget.json runtime_guard). Read-only and alert-only: it never disables a workflow and never fails, so it cannot park itself. Needs the host's authenticated `gh` (or GH_TOKEN) with repository read access only.",
+      "tier": "P1", "class": "read_only", "lane": "fast", "enabled": true,
+      "interval_minutes": 60, "lock_group": "factory-fast", "timeout_s": 150,
+      "steps": [{"id": "usage", "kind": "builtin", "builtin": "actions_usage", "timeout_s": 120}]
     },
     {
       "id": "intel-cycle-4h",

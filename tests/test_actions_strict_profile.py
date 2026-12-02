@@ -40,13 +40,14 @@ MANDATE_TARGETS = {
     "automatic_recon_keyword": 0,
 }
 # The highest ceilings ever allowed. PR 1 measured 2026-12-02 (338 est/day); PR 2 (scheduled workflows leave
-# Actions) lowered five of them. Config ceilings must be <= these. Lower them together, never raise.
+# Actions) lowered five of them; PR 3 (concurrency on the last three gates) lowered one more. Config ceilings must be <= these.
+# Lower them together, never raise.
 LEGACY_CEILINGS = {
     "scheduled_runs_per_day": 0.429,
     "runs_per_pr_commit": 12,
     "runs_per_main_push": 14,
     "est_runs_per_day": 324.43,
-    "automatic_without_concurrency": 3,
+    "automatic_without_concurrency": 0,
     "jobs_without_timeout": 0,
     "jobs_timeout_over_cap": 1,
     "non_ubuntu_jobs": 0,
@@ -54,6 +55,25 @@ LEGACY_CEILINGS = {
     "automatic_chains": 3,
     "automatic_recon_keyword": 0,
 }
+
+
+# The runtime circuit breaker (ops/local_factory/actions_usage.py) reads this block. It may only get STRICTER.
+RUNTIME_GUARD_LIMITS = {"daily_run_cap": 150, "warn_fraction": 0.5, "critical_fraction": 0.8, "hourly_burst_limit": 40}
+
+
+def test_runtime_guard_can_only_get_stricter():
+    g = json.loads(CONFIG.read_text(encoding="utf-8"))["runtime_guard"]
+    assert set(g) == set(RUNTIME_GUARD_LIMITS)
+    assert g["daily_run_cap"] <= RUNTIME_GUARD_LIMITS["daily_run_cap"]
+    assert g["warn_fraction"] <= RUNTIME_GUARD_LIMITS["warn_fraction"]
+    assert g["critical_fraction"] <= RUNTIME_GUARD_LIMITS["critical_fraction"]
+    assert g["hourly_burst_limit"] <= RUNTIME_GUARD_LIMITS["hourly_burst_limit"]
+    assert g["warn_fraction"] < g["critical_fraction"] <= 1 and 1 <= g["hourly_burst_limit"] <= g["daily_run_cap"]
+
+
+def test_runtime_cap_is_not_looser_than_the_mandated_daily_estimate_times_three():
+    """The cap must stay in the same order of magnitude as the mandate (<= 60 est/day), not drift toward the 3-4x spike."""
+    assert json.loads(CONFIG.read_text(encoding="utf-8"))["runtime_guard"]["daily_run_cap"] <= 3 * MANDATE_TARGETS["est_runs_per_day"]
 
 
 def _tree_hash(path: Path) -> str:
