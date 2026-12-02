@@ -27,28 +27,10 @@ name: "SENTINEL APEX -- Commercial Customer Operations Certification v201.0"
 # never echoed, logged, printed, or written to any artifact by this
 # workflow -- only the boolean presence flag ever leaves the secret context.
 
+# DEPRECATED AUTOMATIC TRIGGER (2026-12-02, Actions strict profile v2, PR 2): removed trigger(s): schedule ['17 2 * * *']; push (main, path-filtered).
+# This workflow is now manual-only (workflow_dispatch). Its function moves to a local automation factory job;
+# see docs/ops/ACTIONS_MIGRATION_LEDGER.md (entry: commercial-customer-ops-certification). Do not re-add schedule/push triggers here.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'workers/intel-gateway/src/**'
-      - 'workers/revenue-engine/src/**'
-      - 'deploy/cyber-watchdog/**'
-      - 'scripts/verify_customer_core_flow.py'
-      - 'scripts/verify_commercial_contract.py'
-      - 'scripts/verify_public_claims.py'
-      - 'scripts/entitlement_resource_drift_gate.py'
-      - 'config/**'
-      - 'pricing.html'
-      - 'upgrade.html'
-      - 'get-api-key.html'
-      - 'cyber-watchdog.html'
-      - 'ai-threat-tracker.html'
-      - 'sla.html'
-      - 'contact-enterprise.html'
-      - '.github/workflows/commercial-customer-ops-certification.yml'
-  schedule:
-    - cron: "17 2 * * *"
   workflow_dispatch:
     inputs:
       reason:

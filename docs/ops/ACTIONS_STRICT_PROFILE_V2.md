@@ -44,6 +44,19 @@ Assumed activity: 20 PR commits/day and 6 pushes to `main`/day.
 | `workflow_run` / `repository_dispatch` chains | 3 | 0 |
 | Scanner / recon workflows with automatic triggers | 0 | 0 |
 
+### After PR 2 (scheduled workflows leave Actions, 2026-12-02)
+
+| Metric | Before | After | Target |
+|---|---|---|---|
+| Scheduled runs per day | 8.0 | **0.43** (target met) | <= 1 |
+| Workflow runs per push to `main` | 15 | 14 | <= 2 |
+| Estimated worst-case runs per day | 338 | **324** | <= 60 |
+| Jobs with a timeout above 30 min | 2 | 1 (SAST full-history secret scan, 40 min) | 0 |
+| Automatic workflows that use secrets | 13 | 6 | 0 |
+
+Per-PR-commit fan-out (12) is unchanged: it is the consolidation in PR 3 that removes most of the remaining 324.
+Every removed function is tracked in `docs/ops/ACTIONS_MIGRATION_LEDGER.md`.
+
 At the same activity the mandate gives 1 + 20x2 + 6x2 = 53 runs/day. The 3-4x spike that got Actions disabled
 (~420-560/day) sits inside today's 338 worst case, so the exposure is real: every PR commit fans out to 12 gates.
 
@@ -90,14 +103,33 @@ workflows itself at 80%, before GitHub does. Designed for after reinstatement; i
 * One push per PR iteration; open PRs as drafts; do not push while a run is pending.
 * No secrets in automatic workflows; no scanner/recon workflows on GitHub runners; no bots that push commits.
 
-## Moving the repository (after this profile is met and the platform is hardened)
+## Moving the repository (owner decision 2026-12-02; after this profile is met and the platform is hardened)
 
-1. Prefer an Organization over a second personal account (GitHub's terms limit each person to one free personal
-   account; a second account created while the first is restricted may be read as evasion).
-2. Import with Actions disabled, then enable only the consolidated CI workflow.
+**Planned transfer:** `CYBERDUDEBIVASH-ECOSYSTEM/CYBERDUDEBIVASH-THREAT-INTEL-PLATFORM` -> the new account `cdbsentinelapex`.
+Order is fixed: (1) pipeline workflows meet this profile, (2) platform hardened end to end, (3) transfer. Nothing moves before then.
+
+Cautions (owner's decision stands; these are the risks to manage):
+
+1. GitHub's terms limit each person to one free personal account, and a second one created while the first is restricted
+   may be read as evasion. An Organization is the lower-risk destination; if the personal account is kept, tell GitHub
+   Support (ticket #5062066) what is being done and ask for the actual reason Actions was disabled.
+2. Transfer with Actions disabled on the destination repository, then enable only the consolidated CI workflow.
 3. Soak for 7 days and compare measured runs/day with this model before any cutover.
-4. The local host pins the current repository path; changing it needs re-pinning and re-certification (a planned change,
-   not part of the outage fix).
+
+Transfer inventory measured on `main` 2026-12-02 (repository path strings that will need review; GitHub redirects old
+URLs after a transfer, but redirects are not a contract and break if the old name is ever reused):
+
+| Reference | Files |
+|---|---|
+| `CYBERDUDEBIVASH-ECOSYSTEM/CYBERDUDEBIVASH-THREAT-INTEL-PLATFORM` (current path) | 2 |
+| `cyberdudebivash/CYBERDUDEBIVASH-THREAT-INTEL-PLATFORM` (an older owner name, already stale) | 66 (mostly docs, dashboard, workers, scripts, ops) |
+| `raw.githubusercontent.com/<owner>/CYBERDUDEBIVASH-THREAT-INTEL-PLATFORM` | 14 |
+| `<owner>.github.io/CYBERDUDEBIVASH-THREAT-INTEL-PLATFORM` | 5 |
+
+Also outside the repository: the local host's pinned scripts and QA checkout origin (re-pin and re-certify), Cloudflare
+Pages/Worker deploy settings that point at the repository, webhooks, GitHub App installations, branch protection and
+required-check names, Dependabot/CodeQL settings, and the Worker's freshness-guard constant (dormant). Repository secrets
+must be re-entered on the destination only if a workflow needs them; the strict profile's target is zero secrets in CI.
 
 ## Rollback
 

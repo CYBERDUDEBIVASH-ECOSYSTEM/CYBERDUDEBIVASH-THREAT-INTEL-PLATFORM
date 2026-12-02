@@ -39,6 +39,11 @@ MANUAL_ONLY = {
     "sentinel-factory.yml",
     # internal engine chain, already disabled earlier the same day
     "convergence.yml", "omnishield.yml", "arsenal.yml", "ai-threat-analyst.yml",
+    # customer operations migrated to the local factory (strict profile v2, PR 2, 2026-12-02).
+    # See docs/ops/ACTIONS_MIGRATION_LEDGER.md. Runtime jobs, not CI: they must never run on GitHub automatically.
+    "automated-backup.yml", "commercial-customer-ops-certification.yml", "telegram-revenue.yml",
+    "lead_autoresponder.yml", "report-engine.yml", "weekly-analyst-briefing.yml",
+    "storage-governance.yml", "storage-lifecycle-governance.yml",
 }
 
 # Workflows that may keep automatic triggers: CI gates, security, SBOM, site/Worker deploy and the
@@ -51,9 +56,8 @@ AUTOMATIC_ALLOWED = {
     "sbom-generation.yml", "repository-integrity-check.yml", "platform-build-deploy.yml",
     "sentinel-branding-check.yml", "revenue-manual-payment-authority-gate.yml",
     "pages-fast-publish.yml", "post-deploy-validation.yml",
-    "revenue-orchestrator.yml", "automated-backup.yml", "commercial-customer-ops-certification.yml",
-    "telegram-revenue.yml", "lead_autoresponder.yml", "report-engine.yml", "weekly-analyst-briefing.yml",
-    "storage-governance.yml", "storage-lifecycle-governance.yml",
+    # revenue-orchestrator keeps only its repository_dispatch trigger (schedule removed, strict profile v2 PR 2)
+    "revenue-orchestrator.yml",
     # inert: workflow_run targets that only fire when another (manual-only) workflow runs
     "master-deployment-orchestrator.yml", "malware-customer-benchmark.yml",
 }

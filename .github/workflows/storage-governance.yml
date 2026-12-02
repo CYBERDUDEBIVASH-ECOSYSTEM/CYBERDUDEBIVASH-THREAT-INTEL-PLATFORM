@@ -3,9 +3,10 @@ name: "SENTINEL APEX -- Storage Governance v201.0"
 # Scheduled storage governance: prune old artifacts, archive historical data,
 # run telemetry collection for enterprise observability dashboards
 
+# DEPRECATED AUTOMATIC TRIGGER (2026-12-02, Actions strict profile v2, PR 2): removed trigger(s): schedule ['0 3 * * 1'].
+# This workflow is now manual-only (workflow_dispatch). Its function moves to a local automation factory job;
+# see docs/ops/ACTIONS_MIGRATION_LEDGER.md (entry: storage-governance). Do not re-add schedule/push triggers here.
 on:
-  schedule:
-    - cron: "0 3 * * 1"   # Every Monday at 03:00 UTC
   workflow_dispatch:
     inputs:
       mode:
