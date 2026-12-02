@@ -110,6 +110,18 @@ class Store:
                                 "ORDER BY id DESC LIMIT ?", (job_id, limit)).fetchall()
         return [dict(r) for r in rows]
 
+    def last_steps(self, job_id: str) -> List[Dict[str, Any]]:
+        """Compact per-step outcome of the latest finished run (what an operator needs to see)."""
+        r = self._db.execute("SELECT steps FROM runs WHERE job_id=? AND finished_at IS NOT NULL AND steps != '[]' "
+                             "ORDER BY id DESC LIMIT 1", (job_id,)).fetchone()
+        if not r:
+            return []
+        try:
+            return [{"id": x.get("id"), "outcome": x.get("outcome"), "detail": str(x.get("detail", ""))[:300]}
+                    for x in json.loads(r["steps"])]
+        except (ValueError, AttributeError):
+            return []
+
     def stale_running(self, job_id: str) -> List[int]:
         return [r["id"] for r in self._db.execute("SELECT id FROM runs WHERE job_id=? AND status='RUNNING'", (job_id,))]
 

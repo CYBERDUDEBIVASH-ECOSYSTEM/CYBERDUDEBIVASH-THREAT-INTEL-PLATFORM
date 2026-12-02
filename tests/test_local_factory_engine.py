@@ -472,3 +472,19 @@ def test_every_factory_file_is_tracked_not_gitignored():
                if subprocess.run(["git", "check-ignore", "-q", str(p)], cwd=str(ROOT)).returncode == 0]
     assert not ignored, f"files excluded by .gitignore (missing from clones/archives): {ignored}"
     assert not [p for p in files if p.name.startswith("_")], "avoid underscore-named files: .gitignore excludes _*.py"
+
+
+def test_step_detail_is_visible_so_a_quiet_success_can_be_audited(tmp_path):
+    """Regression (found on the Windows host): task_health returns SUCCESS even when listing the tasks fails,
+    so the failure must be visible in run output, journal and status -- not only in an alert."""
+    err = build(tmp_path, jobs=[th_job()], tasks=FakeTasks(list_error="Get-ScheduledTask: access denied"))
+    res = err.run_job("task-health")
+    assert res.status == "SUCCESS" and "listing failed" in res.steps[0]["detail"]
+    st = err.status()["jobs"][0]
+    assert st["last_steps"][0]["outcome"] == "ok" and "access denied" in st["last_steps"][0]["detail"]
+    journal = "".join(p.read_text() for p in (err.data / "journal").glob("*.jsonl"))
+    assert "access denied" in journal and '"steps"' in journal
+    good = build(tmp_path / "g", jobs=[th_job()], tasks=FakeTasks(tasks=[{"name": "CDB-APEX-GUARDIAN-V1", "state": "Ready", "enabled": True,
+              "last_run": T0 - timedelta(minutes=2), "last_result": 0, "next_run": None, "missed": 0}]))
+    good.run_job("task-health")
+    assert good.status()["jobs"][0]["last_steps"][0]["detail"] == "all watched tasks healthy"

@@ -141,7 +141,8 @@ class Engine:
             res = self._run_steps(job, now)
             self.store.finish_run(run_id, res.status, res.reason, res.steps, self.svc.clock())
             self._apply_outcome(job, res, now)
-            self.journal("run_end", {"job": job.id, "run": run_id, "status": res.status, "reason": res.reason})
+            self.journal("run_end", {"job": job.id, "run": run_id, "status": res.status, "reason": res.reason,
+                                     "steps": [{"id": x["id"], "outcome": x["outcome"], "detail": x["detail"]} for x in res.steps]})
             return res
         finally:
             group_lock.release()
@@ -350,7 +351,7 @@ class Engine:
                          "interval_minutes": j.interval_minutes, "due": ok, "due_reason": why, "blocked_by_authority": blocked,
                          "parked": st.parked, "parked_reason": st.parked_reason, "consecutive_failures": st.consecutive_failures,
                          "last_status": st.last_status, "last_success_at": iso(st.last_success_at) if st.last_success_at else None,
-                         "recent": self.store.recent_runs(j.id, 3)})
+                         "last_steps": self.store.last_steps(j.id), "recent": self.store.recent_runs(j.id, 3)})
         return {"at": iso(now), "stop": controls.stop_requested(self.data, None, self.reg.settings["extra_stop_files"]),
                 "health": self.store.kv_get("health"), "last_tick_fast": self.store.kv_get("last_tick_fast"),
                 "last_tick_cycle": self.store.kv_get("last_tick_cycle"), "jobs": jobs}

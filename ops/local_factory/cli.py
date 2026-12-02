@@ -141,7 +141,8 @@ def main(argv=None) -> int:
             except RegistryError as exc:
                 print(f"UNKNOWN_JOB: {exc}", file=sys.stderr)
                 return 2
-            print(json.dumps({"job": res.job_id, "status": res.status, "reason": res.reason}))
+            print(json.dumps({"job": res.job_id, "status": res.status, "reason": res.reason,
+                              "steps": [{"id": x["id"], "outcome": x["outcome"], "detail": x["detail"]} for x in res.steps]}))
         elif args.cmd == "status":
             print(json.dumps(engine.status(), default=str, indent=2))
         elif args.cmd == "reset":
