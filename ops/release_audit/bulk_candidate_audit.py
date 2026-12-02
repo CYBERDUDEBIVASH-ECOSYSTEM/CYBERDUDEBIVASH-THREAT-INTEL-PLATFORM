@@ -33,7 +33,7 @@ import types
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 UTC = dt.timezone.utc
 OBJECTS = ("archive", "canonical", "latest_pro", "top10", "apex", "manifest", "latest")
 CUSTOMER_OBJECTS = ("canonical", "latest", "latest_pro")
@@ -46,7 +46,12 @@ OLD_KEV_FEED = "cisa_kev_metadata_v1"
 # source, kev flags, tlp, ...) would rewrite published history and is refused.
 REVISION_FIELDS = frozenset({"content_hash", "source_modified_at", "retrieval_timestamp", "cvss_score", "cvss_version",
                              "cvss_vector", "cvss_severity", "metric_validation", "severity", "vuln_status"})
-CONTENT_FIELDS = REVISION_FIELDS - {"content_hash", "retrieval_timestamp"}
+# RAW upstream NVD fields: covered by content_hash (sha256 of the canonical NVD record, reproduced by A17B), so a change
+# to any of them must come with a new content_hash. `severity`, `cvss_severity` and `metric_validation` are DERIVED by
+# the platform from those fields (severity_epss_truth / the projection validator); they may change when the platform's
+# derivation rule changes (e.g. verified bands newly allowed in projections) without the NVD record changing, and stay
+# bound by the policy decision that every added or changed row must pass.
+CONTENT_FIELDS = frozenset({"source_modified_at", "cvss_score", "cvss_version", "cvss_vector", "vuln_status"})
 MAX_OBJECT_BYTES = 128 * 1024 ** 2
 
 # SHA-256 of the pinned repo files at main 3b80349bf (the bytes the 88U candidate was built against).
@@ -586,6 +591,7 @@ def archive_detail(rep: Report, tlp: Any, policy: Dict[str, Any], base: Dict[str
     }
     rep.info["archive_delta_detail"] = detail
     violations: List[str] = []
+    no_hash_change: collections.Counter = collections.Counter()
     for i in only:
         r = arch[i]
         if r.get("source") not in FEED_SOURCES:
@@ -605,11 +611,14 @@ def archive_detail(rep: Report, tlp: Any, policy: Dict[str, Any], base: Dict[str
             a, b = to_utc(old.get(k)), to_utc(new.get(k))
             if a is not None and b is not None and b < a:
                 violations.append("%s: %s moved backwards" % (i, k))
+        if "content_hash" not in diff:
+            no_hash_change["+".join(sorted(diff))] += 1
         if diff & CONTENT_FIELDS and "content_hash" not in diff:
-            violations.append("%s: record content changed but content_hash did not" % i)
+            violations.append("%s: raw NVD field(s) %s changed but content_hash did not" % (i, sorted(diff & CONTENT_FIELDS)))
+    detail["changed_without_content_hash_fieldsets"] = dict(no_hash_change.most_common(10))
     rep.add("A18E_ARCHIVE_REVISION_RULES", "FAIL" if violations else "PASS",
             "archive history changed only by NVD revision refresh (allowed fields, forward timestamps, content_hash moves "
-            "with content); additions are policy-allowed approved projections" if not violations
+            "with raw NVD content); additions are policy-allowed approved projections" if not violations
             else "%d archive revision rule violation(s)" % len(violations), violations=violations[:15])
     rep.add("A18D_ARCHIVE_DELTA_DETAIL", "PASS",
             "%d archive-only additions and %d changed rows characterised (see archive_delta_detail; this is information, "

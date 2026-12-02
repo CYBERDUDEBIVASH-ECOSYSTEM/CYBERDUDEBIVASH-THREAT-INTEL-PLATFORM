@@ -196,6 +196,15 @@ def write_baseline_with_revisions(root, ctx, mutate_old=None, n=3):
     return p
 
 
+def write_baseline_with_row(root, old_row):
+    """Legacy archive rows (unchanged) plus ONE older version of an NVD row, so only that row differs."""
+    items = [{"id": "intel--%016x" % (0xA000 + k), "feed_source": "legacy", "title": "legacy %d" % k, "tlp": "TLP:AMBER"}
+             for k in range(3)] + [old_row]
+    p = Path(root) / "baseline-one-row.json"
+    p.write_bytes(json.dumps({"items": items}).encode("utf-8"))
+    return p
+
+
 def write_baseline_canonical(root, ctx, retained=5, displaced=7):
     """A published canonical object sharing `retained` ids with the candidate and `displaced` ids it lacks."""
     ids = [r["id"] for r in ctx.public][:retained] + ["intel--d%015x" % k for k in range(displaced)]
@@ -430,6 +439,24 @@ class ArchiveRevisionRules(Base):
         doc["items"][3]["cvss_score"] = None if cand["cvss_score"] else 5.0
         base.write_text(json.dumps(doc))
         self.assertFails(run_audit(stage, base), "A18E_ARCHIVE_REVISION_RULES")
+
+    def test_derived_severity_change_without_a_content_change_is_allowed(self):
+        stage, ctx = self.build()
+        row = next(r for r in ctx.public if r.get("severity"))
+        base = write_baseline_with_row(self.root, dict(row, severity=None))   # the old policy forced null
+        rep = run_audit(stage, base)
+        self.assertEqual(status(rep)["A18E_ARCHIVE_REVISION_RULES"], "PASS", rep.checks)
+        self.assertEqual(rep.info["archive_delta_detail"]["changed_without_content_hash_fieldsets"], {"severity": 1})
+
+    def test_raw_nvd_field_change_without_a_new_hash_names_the_fields(self):
+        stage, ctx = self.build()
+        row = next(r for r in ctx.public if r.get("source") == "NIST NVD")
+        base = write_baseline_with_row(self.root, dict(row, vuln_status="Awaiting Analysis"))
+        rep = run_audit(stage, base)
+        self.assertFails(rep, "A18E_ARCHIVE_REVISION_RULES")
+        viol = next(c for c in rep.checks if c["id"] == "A18E_ARCHIVE_REVISION_RULES")["detail"]["violations"]
+        self.assertEqual(len(viol), 1)
+        self.assertIn("raw NVD field(s) ['vuln_status'] changed but content_hash did not", viol[0])
 
     def test_archive_only_row_must_be_an_approved_projection(self):
         def m(c):
