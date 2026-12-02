@@ -36,7 +36,7 @@ Assumed activity: 20 PR commits/day and 6 pushes to `main`/day.
 | Workflow runs per PR commit | 12 | <= 2 |
 | Workflow runs per push to `main` | 15 | <= 2 |
 | **Estimated worst-case runs per day** | **338** | **<= 60** |
-| Automatic workflows without `concurrency` | 3 | 0 |
+| Automatic workflows without `concurrency` | 3 (0 after PR 3) | 0 |
 | Jobs without `timeout-minutes` | 0 | 0 |
 | Jobs with a timeout above 30 min (worst case) | 2 | 0 |
 | Non-ubuntu / self-hosted jobs | 0 | 0 |
@@ -86,16 +86,32 @@ Ceilings equal today's measurements. They may only go down, in a reviewed PR tha
 
 Result: scheduled runs/day 8.0 -> about 0.43. Converted workflows keep `workflow_dispatch` (deprecation, not deletion).
 
-### PR 3: consolidate the 12 PR gates
+### PR 3: concurrency on the last three gates + the usage circuit breaker (this change)
 
-One required CI workflow with changed-path logic inside it (instead of 12 workflows each with its own trigger),
-`concurrency` with `cancel-in-progress`, short timeouts, skipped draft PRs. Target: <= 2 runs per PR commit and per
-push to `main`. This changes required-check names, so it ships with the new repository's branch protection.
+* `frontend-integrity-sync`, `revenue-manual-payment-authority-gate` and `sentinel-branding-check` gain workflow-level
+  `concurrency` (a newer commit cancels the superseded PR run; a push to `main` is never cancelled). Automatic workflows without
+  concurrency: 3 -> **0** (target met).
+* New read-only factory job `actions-usage-guard` (`ops/local_factory/actions_usage.py`, builtin `actions_usage`): two `gh api` GETs
+  per hour count workflow runs in the last 24 h and the last hour and alert at **50% / 80%** of the daily cap or on an
+  **hourly burst**. The cap lives in `config/actions_budget.json` -> `runtime_guard` (single source of truth; the ratchet test only
+  lets it get stricter): 150 runs/day, warn at 75, critical at 120, burst at 40/hour. It is **alert-only**: it never disables
+  a workflow, never fails (so it cannot park itself) and never reads a secret value. If `gh` is missing, unauthenticated or
+  rate-limited it raises one "cannot read run counts" warning instead of guessing.
+  Self-disabling workflows at 80% is deliberately NOT included: it needs a write-capable GitHub credential on the host and a live
+  test, so it is a separate, owner-approved change. The alert text carries the exact `gh workflow disable` command.
+* Enabling on the host: `gh auth status` must succeed as the factory's identity (repository read access is enough), then the
+  scheduled-task registration already running the fast lane picks the job up from `config/factory/jobs.json`. Until Actions is
+  reinstated the guard reports the historical count or a single "unavailable" warning.
 
-### PR 4: usage circuit breaker (local factory job)
+### PR 4: consolidate the 12 PR gates (needs two facts from the owner)
 
-Read-only hourly count of workflow runs through the API; alert at 50% of the daily cap and disable the non-essential
-workflows itself at 80%, before GitHub does. Designed for after reinstatement; it never reads or stores a secret value.
+One required CI workflow with changed-path logic inside it, `cancel-in-progress`, short timeouts and skipped drafts. Target:
+<= 2 runs per PR commit and per push to `main`. Before it can be written safely I need: (1) the **branch protection required-check
+names** on `main` (consolidation renames them), and (2) **how the static site is deployed** (Cloudflare Pages Git integration or an
+Actions workflow), because `pages-fast-publish` and `platform-build-deploy` are deploys, not gates. Also note the gate
+`frontend-integrity-sync` commits to the PR branch (a bot that pushes commits), which the strict profile wants removed.
+Actions is disabled, so no consolidated workflow can be exercised on GitHub before the transfer; PR 4 therefore ships with a local
+runner that executes each gate's commands before the first real run.
 
 ### Operating discipline (applies to people and agents)
 

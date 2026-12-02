@@ -20,7 +20,7 @@ TASK_NAME = re.compile(r"^CDB-APEX-[A-Za-z0-9-]{1,60}$")
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 PLACEHOLDER = re.compile(r"\$\{([A-Z_]+)\}")
 ALLOWED_PLACEHOLDERS = {"REPO", "PYTHON", "DATA"}
-BUILTINS = {"watchdog", "verify_live_freshness", "task_health"}
+BUILTINS = {"watchdog", "verify_live_freshness", "task_health", "actions_usage"}
 LANES = ("fast", "cycle")
 TIERS = ("P0", "P1", "P2")
 CLASSES = ("read_only", "generate", "publish")
@@ -182,7 +182,7 @@ def _job(raw: Dict[str, Any], ctx: Dict[str, str], idx: int) -> Job:
 
 def _settings(raw: Dict[str, Any]) -> Dict[str, Any]:
     _only(raw, {"health_url", "freshness_contract", "watchdog", "authority", "extra_stop_files", "alerts",
-                "watched_tasks"}, "settings")
+                "watched_tasks", "actions_usage"}, "settings")
     url = raw.get("health_url", "")
     if not isinstance(url, str) or not url.startswith("https://"):
         raise RegistryError("settings.health_url: must be https://")
@@ -212,7 +212,16 @@ def _settings(raw: Dict[str, Any]) -> Dict[str, Any]:
             raise RegistryError(f"settings.watched_tasks[{i}].ok_results: non-empty list of exit codes 0..4294967295")
         if not TASK_NAME.match(str(w_.get("name", ""))) or type(w_.get("max_age_minutes")) is not int or w_["max_age_minutes"] < 5:
             raise RegistryError(f"settings.watched_tasks[{i}]: name CDB-APEX-* and max_age_minutes >= 5")
+    au = raw.get("actions_usage", {})
+    _only(au, {"repo", "budget_file"}, "settings.actions_usage")
+    au_repo, au_budget = au.get("repo", ""), au.get("budget_file", "config/actions_budget.json")
+    if au_repo and not re.match(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$", str(au_repo)):
+        raise RegistryError("settings.actions_usage.repo: owner/name")
+    if (not isinstance(au_budget, str) or not au_budget or au_budget.startswith(("/", "\\")) or ".." in au_budget.replace("\\", "/").split("/")
+            or re.match(r"^[A-Za-z]:", au_budget)):
+        raise RegistryError("settings.actions_usage.budget_file: a relative path inside the repository")
     return {"health_url": url, "freshness_contract": raw.get("freshness_contract", "config/public_freshness_contract.json"),
+            "actions_usage": {"repo": au_repo, "budget_file": au_budget},
             "watchdog": {"trigger_minutes_before_limit": t, "warn_minutes_before_limit": w, "critical_minutes_before_limit": c},
             "authority": {"path": auth.get("path", ""), "mode_key": auth.get("mode_key", "mode"), "allow_modes": list(modes)},
             "extra_stop_files": list(stops),

@@ -11,6 +11,10 @@ on:
       - 'platform/frontend/src/app/layout.tsx'
       - '.github/workflows/sentinel-branding-check.yml'
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 jobs:

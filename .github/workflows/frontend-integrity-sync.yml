@@ -84,6 +84,10 @@ on:
       - 'js/customer-report-catalog-view.js'
   workflow_dispatch: {}
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   # P0 (2026-09-10, public-repo zero-trust): narrowed from a workflow-wide
   # contents: write. Only `sync-on-pr` commits+pushes the regenerated
