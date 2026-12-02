@@ -1,0 +1,225 @@
+"""Strict GitHub Actions usage profile v2 (P0 mandate): the run-budget ratchet.
+
+`ops/actions_budget/actions_budget_audit.py` measures the worst-case number of workflow runs the
+files in .github/workflows can generate. These tests make that number a ratchet: it may only go DOWN.
+
+To lower a ceiling, migrate or consolidate workflows and edit config/actions_budget.json AND the
+LEGACY_CEILINGS below in the same reviewed PR. Never raise either; never weaken a MANDATE target.
+"""
+import hashlib
+import importlib.util
+import json
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+TOOL = REPO / "ops" / "actions_budget" / "actions_budget_audit.py"
+CONFIG = REPO / "config" / "actions_budget.json"
+WORKFLOWS = REPO / ".github" / "workflows"
+
+spec = importlib.util.spec_from_file_location("actions_budget_audit", TOOL)
+ab = importlib.util.module_from_spec(spec)
+sys.modules["actions_budget_audit"] = ab
+spec.loader.exec_module(ab)
+
+# The mandate. These constants are the only authority for targets; the config must equal them.
+MANDATE_TARGETS = {
+    "scheduled_runs_per_day": 1.0,
+    "runs_per_pr_commit": 2,
+    "runs_per_main_push": 2,
+    "est_runs_per_day": 60,
+    "automatic_without_concurrency": 0,
+    "jobs_without_timeout": 0,
+    "jobs_timeout_over_cap": 0,
+    "non_ubuntu_jobs": 0,
+    "automatic_workflows_with_secrets": 0,
+    "automatic_chains": 0,
+    "automatic_recon_keyword": 0,
+}
+# The highest ceilings ever allowed (measured 2026-12-02). Config ceilings must be <= these.
+LEGACY_CEILINGS = {
+    "scheduled_runs_per_day": 8.001,
+    "runs_per_pr_commit": 12,
+    "runs_per_main_push": 15,
+    "est_runs_per_day": 338.001,
+    "automatic_without_concurrency": 3,
+    "jobs_without_timeout": 0,
+    "jobs_timeout_over_cap": 2,
+    "non_ubuntu_jobs": 0,
+    "automatic_workflows_with_secrets": 13,
+    "automatic_chains": 3,
+    "automatic_recon_keyword": 0,
+}
+
+
+def _tree_hash(path: Path) -> str:
+    h = hashlib.sha256()
+    for p in sorted(path.rglob("*")):
+        if p.is_file():
+            h.update(p.name.encode())
+            h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+def test_repo_is_within_every_ceiling():
+    report = ab.audit(WORKFLOWS, CONFIG)
+    assert not report["regressions"], (
+        "Actions usage regressed past its ceiling: "
+        + json.dumps({k: report["metrics"][k] for k in report["regressions"]}))
+
+
+def test_config_targets_equal_the_mandate_and_ceilings_only_ratchet_down():
+    cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+    assert set(cfg["metrics"]) == set(ab.METRICS) == set(MANDATE_TARGETS) == set(LEGACY_CEILINGS)
+    for name, entry in cfg["metrics"].items():
+        assert entry["target"] == MANDATE_TARGETS[name], f"{name}: target weakened or changed"
+        assert entry["ceiling"] <= LEGACY_CEILINGS[name], f"{name}: ceiling raised above its legacy maximum"
+        assert entry["target"] <= entry["ceiling"], f"{name}: target above ceiling"
+
+
+def test_mandate_target_is_internally_consistent():
+    """The headline daily estimate at the mandated per-event limits must itself fit the daily target."""
+    cfg = json.loads(CONFIG.read_text(encoding="utf-8"))["model"]
+    t = MANDATE_TARGETS
+    est = t["scheduled_runs_per_day"] + cfg["pr_commits_per_day"] * t["runs_per_pr_commit"] \
+        + cfg["main_pushes_per_day"] * t["runs_per_main_push"]
+    assert est <= t["est_runs_per_day"], est
+
+
+@pytest.mark.parametrize("expr,expected", [
+    ("0 1 * * *", 1.0),
+    ("17 2 * * *", 1.0),
+    ("0 8 * * 1", 1 / 7),
+    ("*/15 * * * *", 96.0),
+    ("0 */6 * * *", 4.0),
+    ("0 8,10 * * *", 2.0),
+    ("0 6 * * 1-5", 5 / 7),
+    ("0 0 1 * *", 1 / 31),
+    ("0 0 * * 7", 1 / 7),
+    ("0 0 1 * 1", 1 / 31 + 1 / 7),
+    ("0 3 * * mon", 1 / 7),
+])
+def test_cron_runs_per_day(expr, expected):
+    assert ab.cron_runs_per_day(expr) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("expr", ["", "* * * *", "61 * * * *", "0 25 * * *", "a b c d e", "*/0 * * * *"])
+def test_bad_cron_is_a_configuration_error(expr):
+    with pytest.raises(ab.AuditError):
+        ab.cron_runs_per_day(expr)
+
+
+def _write(tmp, name, body):
+    (tmp / name).write_text(textwrap.dedent(body), encoding="utf-8")
+
+
+MODEL = {"pr_commits_per_day": 10, "main_pushes_per_day": 5, "max_job_timeout_minutes": 30}
+
+
+def test_fan_out_and_flags_on_a_synthetic_tree(tmp_path):
+    _write(tmp_path, "a.yml", """
+        name: A
+        on:
+          pull_request:
+          push:
+            branches: [main]
+        concurrency: {group: a, cancel-in-progress: true}
+        jobs:
+          t: {runs-on: ubuntu-latest, timeout-minutes: 10, steps: [{run: echo ok}]}
+    """)
+    _write(tmp_path, "b.yml", """
+        name: B
+        on:
+          pull_request: {types: [closed]}
+          push: {branches: [develop]}
+          schedule: [{cron: "0 3 * * 1"}]
+        jobs:
+          t:
+            runs-on: windows-latest
+            steps: [{run: "echo ${{ secrets.TOKEN_X }}"}]
+    """)
+    _write(tmp_path, "c.yml", """
+        name: Bug Hunter
+        on: {workflow_run: {workflows: [A], types: [completed]}}
+        jobs:
+          t: {runs-on: ubuntu-latest, timeout-minutes: 45, steps: [{run: nmap example.invalid}]}
+    """)
+    _write(tmp_path, "d.yml", """
+        name: D
+        on: workflow_dispatch
+        jobs:
+          t: {runs-on: ubuntu-latest, steps: [{run: echo manual}]}
+    """)
+    wfs = ab.load_workflows(tmp_path)
+    m, _ = ab.measure(wfs, MODEL)
+    assert m["runs_per_pr_commit"] == 1            # b's PR trigger only fires for `closed`
+    assert m["runs_per_main_push"] == 1            # b pushes only to develop
+    assert m["scheduled_runs_per_day"] == pytest.approx(1 / 7, abs=1e-4)
+    assert m["est_runs_per_day"] == pytest.approx(1 / 7 + 10 + 5, abs=1e-3)
+    assert m["automatic_without_concurrency"] == 2  # b and c; d is manual and ignored
+    assert m["jobs_without_timeout"] == 1           # b's job; d is manual and ignored
+    assert m["jobs_timeout_over_cap"] == 1          # c: 45 > 30
+    assert m["non_ubuntu_jobs"] == 1                # b: windows
+    assert m["automatic_workflows_with_secrets"] == 1
+    assert m["automatic_chains"] == 1               # c
+    assert m["automatic_recon_keyword"] == 1        # c: name + tool
+
+
+def test_timeout_expression_counts_its_worst_case():
+    assert ab._timeout_minutes("${{ github.event_name == 'schedule' && 40 || 20 }}") == 40.0
+    assert ab._timeout_minutes(15) == 15.0
+    assert ab._timeout_minutes("fast") is None
+    assert ab._timeout_minutes(True) is None
+
+
+def test_reconcile_is_not_recon(tmp_path):
+    _write(tmp_path, "r.yml", """
+        name: Reconcile ledger
+        on: {push: {branches: [main]}}
+        concurrency: {group: r}
+        jobs:
+          t: {runs-on: ubuntu-latest, timeout-minutes: 5, steps: [{run: node --test tests/recon-evidence.test.js}]}
+    """)
+    m, _ = ab.measure(ab.load_workflows(tmp_path), MODEL)
+    assert m["automatic_recon_keyword"] == 0
+
+
+def test_cli_exit_codes(tmp_path, capsys):
+    _write(tmp_path, "a.yml", """
+        name: A
+        on: {pull_request: null}
+        concurrency: {group: a}
+        jobs:
+          t: {runs-on: ubuntu-latest, timeout-minutes: 5, steps: [{run: echo ok}]}
+    """)
+    cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+    cfg_path = tmp_path / "cfg.json"
+    cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+    base = ["--workflows", str(tmp_path), "--config", str(cfg_path)]
+    assert ab.main(base) == 0
+    assert ab.main(base + ["--strict-target"]) == 0          # 1 PR run, 0 push, tiny estimate: targets met
+    cfg["metrics"]["runs_per_pr_commit"].update(ceiling=0, target=0)   # ceiling now below the measured 1
+    cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+    assert ab.main(base) == 1
+    cfg["metrics"]["runs_per_pr_commit"].update(ceiling=12, target=13)  # target above ceiling is a config error
+    cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+    assert ab.main(base) == 2
+    assert ab.main(["--workflows", str(tmp_path), "--config", str(tmp_path / "missing.json")]) == 2
+
+
+def test_strict_target_fails_on_the_real_repo_until_migration_is_done():
+    """Documents the gap: today's repo is within its ceilings but not at the mandate. Exit 3, not 1."""
+    rc = ab.main(["--strict-target"])
+    report = ab.audit(WORKFLOWS, CONFIG)
+    assert rc == (3 if report["target_gaps"] else 0)
+
+
+def test_audit_is_read_only_and_deterministic():
+    before = _tree_hash(WORKFLOWS)
+    a = json.dumps(ab.audit(WORKFLOWS, CONFIG), sort_keys=True)
+    b = json.dumps(ab.audit(WORKFLOWS, CONFIG), sort_keys=True)
+    assert a == b
+    assert _tree_hash(WORKFLOWS) == before
