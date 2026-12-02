@@ -1,0 +1,54 @@
+{
+  "schema": "cdb_factory_registry/1",
+  "settings": {
+    "health_url": "https://intel.cyberdudebivash.com/api/health",
+    "freshness_contract": "config/public_freshness_contract.json",
+    "watchdog": {"trigger_minutes_before_limit": 90, "warn_minutes_before_limit": 60, "critical_minutes_before_limit": 30},
+    "authority": {
+      "path": "C:\\Program Files\\CDB-APEX-Monitor\\release-authority-v1\\authority-state.json",
+      "mode_key": "mode",
+      "allow_modes": []
+    },
+    "extra_stop_files": [
+      "C:\\Users\\CDB-APEX-Worker\\AppData\\Local\\CDB-APEX\\ops-controller-v1\\STOP"
+    ],
+    "alerts": {"repeat_warn_minutes": 60, "repeat_critical_minutes": 30},
+    "watched_tasks": [
+      {"name": "CDB-APEX-GUARDIAN-V1", "max_age_minutes": 15},
+      {"name": "CDB-APEX-INTEL-FRESHNESS-V1", "max_age_minutes": 60},
+      {"name": "CDB-APEX-NVD-INGEST-V1", "max_age_minutes": 240},
+      {"name": "CDB-APEX-KEV-DELTA-V1", "max_age_minutes": 480}
+    ]
+  },
+  "jobs": [
+    {
+      "id": "freshness-watchdog",
+      "description": "Probe the public /api/health, alert before the 6 h fail-closed limit, and make the publish cycle due 90 min before the limit (at 4.5 h). Read-only; needs no credentials.",
+      "tier": "P0", "class": "read_only", "lane": "fast", "enabled": true,
+      "interval_minutes": 10, "lock_group": "factory-fast", "timeout_s": 120,
+      "steps": [{"id": "probe", "kind": "builtin", "builtin": "watchdog", "timeout_s": 90}]
+    },
+    {
+      "id": "automation-task-health",
+      "description": "Check the existing CDB-APEX-* Windows tasks (disabled, failing, or not run recently) and alert. Read-only; replaces the old Actions self-healing/staleness monitors for the local tasks.",
+      "tier": "P1", "class": "read_only", "lane": "fast", "enabled": true,
+      "interval_minutes": 30, "lock_group": "factory-fast", "timeout_s": 180,
+      "steps": [{"id": "tasks", "kind": "builtin", "builtin": "task_health", "timeout_s": 150}]
+    },
+    {
+      "id": "intel-cycle-4h",
+      "description": "TEMPLATE for the unattended 4-hour cycle: ingest -> certified generate/admit/publish -> verify live. DISABLED until the owner confirms the real entrypoints and the end-to-end publisher is certified. Steps marked @@ must be replaced; an enabled job may not contain @@.",
+      "tier": "P0", "class": "publish", "lane": "cycle", "enabled": false,
+      "interval_minutes": 240, "lock_group": "publisher-cycle", "timeout_s": 10800,
+      "requires_authority": true, "max_consecutive_failures": 2, "backoff_minutes": [15, 45],
+      "steps": [
+        {"id": "ingest-nvd", "kind": "scheduled_task", "task_name": "CDB-APEX-NVD-INGEST-V1", "timeout_s": 900, "retries": 1},
+        {"id": "ingest-kev", "kind": "scheduled_task", "task_name": "CDB-APEX-KEV-DELTA-V1", "timeout_s": 600, "retries": 1},
+        {"id": "generate-admit-publish", "kind": "command",
+         "argv": ["${PYTHON}", "@@CERTIFIED_END_TO_END_PUBLISH_ENTRYPOINT@@"],
+         "timeout_s": 5400, "retries": 0, "hold_markers": ["HOLD"], "hold_exit_codes": [2]},
+        {"id": "verify-live-freshness", "kind": "builtin", "builtin": "verify_live_freshness", "timeout_s": 120, "retries": 2}
+      ]
+    }
+  ]
+}
