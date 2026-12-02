@@ -17,6 +17,7 @@ Secret and variable **names** only are listed; values stay in the host vault and
    (`agent/backup/backup_engine.py`: `data/stix`, `data/archive`, `data/orgs`, `data/tenants`, `data/security`, audit log)
    is the lesser part; KV and R2 are the ones that matter for disaster recovery. A scoped, read-only R2/KV credential is
    needed on the host (owner action in the Cloudflare dashboard) before a local backup job can be built.
+   The exact least-privilege permission list is in `docs/ops/CLOUDFLARE_BACKUP_CREDENTIALS.md`.
 2. **`revenue-orchestrator` keeps its `repository_dispatch` trigger** (`gumroad_purchase`, `stripe_subscription_update`)
    until the owner confirms that nothing (Gumroad ping, Stripe relay) posts to GitHub's dispatch API. Paid provisioning is
    Worker-native (`POST /api/webhooks/gumroad` -> `provisionApiKey`), so Gumroad sales do not depend on this workflow.
