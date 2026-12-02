@@ -42,6 +42,7 @@ The audit is that check. It does **not** replace verification/admission and it a
 | A17 / A17B | NVD rows recomputed against the captured source pages (dates, lifecycle, CVSS); `content_hash` scheme reproduced |
 | A18 / A18B | archive ids unique and contain the roster; with `--baseline-archive`, no published history was dropped (legacy KEV rows being replaced are allowed); `archive_delta` in the report breaks the growth into customer rows, archive-only rows, removed and changed rows |
 | A18C | with `--baseline-canonical`: customer slots preserved (`new == displaced`); the report's `customer_delta` gives the exact new / retained / displaced counts a bulk plan contract must express |
+| A18D / A18E | what the archive additions and changes are (`archive_delta_detail`: by source, publication state, changed fields, TLP decision), and the enforced revision rules: an existing archive row may change only through an NVD revision refresh (fields limited to `content_hash`, `source_modified_at`, `retrieval_timestamp`, `cvss_*`, `metric_validation`, `severity`, `vuln_status`), `source_modified_at`/`retrieval_timestamp` may not move backwards, a content change must come with a new `content_hash`, and every added or changed row must be an approved projection allowed by the TLP policy |
 | A19 | coverage figures recomputed from the rows equal the receipt's |
 | A20 | every object is fresh under `config/public_freshness_contract.json`; headroom reported |
 | A22 | no restricted TLP marking in public objects; no credential-shaped string in any object |
@@ -66,6 +67,6 @@ adapted if a real object differs from what it expects.
   prove the sources themselves are correct or complete, and it does not replace the guarded publisher's fences.
 * A candidate older than the freshness limit fails `A20` by design. Regenerate at release time and re-run.
 * `A17B` and `A16C` depend on the generator's canonicalisation; if it differs they are `UNVERIFIED`, not `FAIL`.
-* First real-data run (88U stage, tool 1.0.0): 19 checks PASS including KEV rows rebuilt byte-for-byte and `content_hash` reproduced for all 494 NVD rows; the one FAIL (`A04`) was the tool wrongly assuming the receipt embeds its own digest. Fixed in 1.1.0.
+* First real-data run (88U stage, tool 1.0.0): 19 checks PASS including KEV rows rebuilt byte-for-byte and `content_hash` reproduced for all 494 NVD rows; the one FAIL (`A04`) was the tool wrongly assuming the receipt embeds its own digest. Fixed in 1.1.0. The 1.2.0 run characterised the archive change: 74 archive-only rows (all NIST NVD, all policy-allowed) and 144 changed rows (NVD revision refresh: new `retrieval_timestamp` on all, new `content_hash`/`source_modified_at` on 135, newly published CVSS on 111, none outside the allowed fields). 1.3.0 turns that pattern into the enforced rule `A18E`.
 * Pins: change `PINS` only in the same reviewed change that changes a pinned file
   (`test_shipped_pins_match_this_checkout` enforces it).

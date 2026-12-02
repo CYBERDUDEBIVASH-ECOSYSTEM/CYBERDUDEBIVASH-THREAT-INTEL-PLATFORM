@@ -33,7 +33,7 @@ import types
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 UTC = dt.timezone.utc
 OBJECTS = ("archive", "canonical", "latest_pro", "top10", "apex", "manifest", "latest")
 CUSTOMER_OBJECTS = ("canonical", "latest", "latest_pro")
@@ -42,6 +42,11 @@ ID_RE = re.compile(r"intel--[0-9a-f]{16}")
 FEED_SOURCES = ("NIST NVD", "CISA KEV")
 TLP_FIELDS = ("tlp", "tlp_assignment")
 OLD_KEV_FEED = "cisa_kev_metadata_v1"
+# An existing archive row may only change through an upstream NVD revision refresh. Anything else (title, description,
+# source, kev flags, tlp, ...) would rewrite published history and is refused.
+REVISION_FIELDS = frozenset({"content_hash", "source_modified_at", "retrieval_timestamp", "cvss_score", "cvss_version",
+                             "cvss_vector", "cvss_severity", "metric_validation", "severity", "vuln_status"})
+CONTENT_FIELDS = REVISION_FIELDS - {"content_hash", "retrieval_timestamp"}
 MAX_OBJECT_BYTES = 128 * 1024 ** 2
 
 # SHA-256 of the pinned repo files at main 3b80349bf (the bytes the 88U candidate was built against).
@@ -580,6 +585,32 @@ def archive_detail(rep: Report, tlp: Any, policy: Dict[str, Any], base: Dict[str
         "changed_policy_decisions": decisions(changed),
     }
     rep.info["archive_delta_detail"] = detail
+    violations: List[str] = []
+    for i in only:
+        r = arch[i]
+        if r.get("source") not in FEED_SOURCES:
+            violations.append("%s: archive-only row is not an approved NVD/KEV projection (source=%r)" % (i, r.get("source")))
+    for k, n in detail["archive_only_policy_decisions"].items():
+        if k != "allowed":
+            violations.append("%d archive-only row(s) denied by policy (%s)" % (n, k))
+    for k, n in detail["changed_policy_decisions"].items():
+        if k != "allowed":
+            violations.append("%d changed row(s) denied by policy (%s)" % (n, k))
+    for i in changed:
+        old, new = base[i], arch[i]
+        diff = {k for k in set(old) | set(new) if old.get(k) != new.get(k)}
+        if diff - REVISION_FIELDS:
+            violations.append("%s: non-revision field(s) changed %s" % (i, sorted(diff - REVISION_FIELDS)[:5]))
+        for k in ("source_modified_at", "retrieval_timestamp"):
+            a, b = to_utc(old.get(k)), to_utc(new.get(k))
+            if a is not None and b is not None and b < a:
+                violations.append("%s: %s moved backwards" % (i, k))
+        if diff & CONTENT_FIELDS and "content_hash" not in diff:
+            violations.append("%s: record content changed but content_hash did not" % i)
+    rep.add("A18E_ARCHIVE_REVISION_RULES", "FAIL" if violations else "PASS",
+            "archive history changed only by NVD revision refresh (allowed fields, forward timestamps, content_hash moves "
+            "with content); additions are policy-allowed approved projections" if not violations
+            else "%d archive revision rule violation(s)" % len(violations), violations=violations[:15])
     rep.add("A18D_ARCHIVE_DELTA_DETAIL", "PASS",
             "%d archive-only additions and %d changed rows characterised (see archive_delta_detail; this is information, "
             "not a certification of archive integration)" % (len(only), len(changed)))

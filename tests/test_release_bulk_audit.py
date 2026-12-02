@@ -178,6 +178,24 @@ def write_baseline(root, extra_ids=()):
     return p
 
 
+def write_baseline_with_revisions(root, ctx, mutate_old=None, n=3):
+    """A baseline whose NVD rows are OLDER revisions of the candidate's rows (a legitimate refresh when untouched)."""
+    nvd = [r for r in ctx.public if r.get("source") == "NIST NVD"][:n]
+    old_rows = []
+    for r in nvd:
+        o = {k: v for k, v in r.items() if k not in audit.TLP_FIELDS}
+        o.update(content_hash="e" * 64, source_modified_at="2026-11-27T12:00:00+00:00",
+                 retrieval_timestamp="2026-11-30T10:00:00+00:00")
+        old_rows.append(tlp.materialize_nvd_public_classification(o, POLICY))
+    if mutate_old:
+        mutate_old(old_rows)
+    items = [{"id": "intel--%016x" % (0xA000 + k), "feed_source": "legacy", "title": "legacy %d" % k, "tlp": "TLP:AMBER"}
+             for k in range(3)] + old_rows
+    p = Path(root) / "baseline-revisions.json"
+    p.write_bytes(json.dumps({"items": items}).encode("utf-8"))
+    return p
+
+
 def write_baseline_canonical(root, ctx, retained=5, displaced=7):
     """A published canonical object sharing `retained` ids with the candidate and `displaced` ids it lacks."""
     ids = [r["id"] for r in ctx.public][:retained] + ["intel--d%015x" % k for k in range(displaced)]
@@ -377,6 +395,54 @@ class Deltas(Base):
         stage, _ = self.build(m)
         d = run_audit(stage, write_baseline(self.root)).info["archive_delta"]
         self.assertEqual((d["added_customer_rows"], d["added_archive_only_rows"]), (12, 1))
+
+
+class ArchiveRevisionRules(Base):
+    def test_a_genuine_nvd_revision_refresh_passes(self):
+        stage, ctx = self.build()
+        rep = run_audit(stage, write_baseline_with_revisions(self.root, ctx))
+        self.assertEqual(status(rep)["A18E_ARCHIVE_REVISION_RULES"], "PASS", rep.checks)
+        d = rep.info["archive_delta_detail"]
+        self.assertEqual(d["changed_rows"], 3)
+        self.assertEqual(set(d["changed_fields"]), {"content_hash", "source_modified_at", "retrieval_timestamp"})
+
+    def test_history_rewrite_in_a_non_revision_field_is_refused(self):
+        def old(rows):
+            rows[0]["title"] = "an older title"
+        stage, ctx = self.build()
+        rep = run_audit(stage, write_baseline_with_revisions(self.root, ctx, old))
+        self.assertFails(rep, "A18E_ARCHIVE_REVISION_RULES")
+        self.assertIn("non-revision field", json.dumps(rep.checks))
+
+    def test_timestamps_may_not_move_backwards(self):
+        def old(rows):
+            rows[0]["source_modified_at"] = "2026-12-01T08:00:00+00:00"   # baseline is NEWER than the candidate
+        stage, ctx = self.build()
+        self.assertFails(run_audit(stage, write_baseline_with_revisions(self.root, ctx, old)), "A18E_ARCHIVE_REVISION_RULES")
+
+    def test_content_change_requires_a_new_content_hash(self):
+        stage, ctx = self.build()
+        # baseline row identical in hash to the candidate but with different CVSS content
+        base = write_baseline_with_revisions(self.root, ctx)
+        doc = json.loads(base.read_text())
+        cand = next(r for r in ctx.public if r["id"] == doc["items"][3]["id"])
+        doc["items"][3]["content_hash"] = cand["content_hash"]
+        doc["items"][3]["cvss_score"] = None if cand["cvss_score"] else 5.0
+        base.write_text(json.dumps(doc))
+        self.assertFails(run_audit(stage, base), "A18E_ARCHIVE_REVISION_RULES")
+
+    def test_archive_only_row_must_be_an_approved_projection(self):
+        def m(c):
+            c.docs["archive"]["items"].append({"id": "intel--e000000000000001", "source": "Vendor", "feed_source": "legacy"})
+        stage, _ = self.build(m)
+        rep = run_audit(stage, write_baseline(self.root))
+        self.assertFails(rep, "A18E_ARCHIVE_REVISION_RULES")
+
+    def test_changed_legacy_row_is_refused(self):
+        def m(c):
+            c.docs["archive"]["items"][-1]["title"] = "rewritten"
+        stage, _ = self.build(m)
+        self.assertFails(run_audit(stage, write_baseline(self.root)), "A18E_ARCHIVE_REVISION_RULES")
 
 
 class Content(Base):
