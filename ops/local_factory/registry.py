@@ -206,7 +206,10 @@ def _settings(raw: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(watched, list):
         raise RegistryError("settings.watched_tasks: list")
     for i, w_ in enumerate(watched):
-        _only(w_, {"name", "max_age_minutes"}, f"settings.watched_tasks[{i}]")
+        _only(w_, {"name", "max_age_minutes", "ok_results"}, f"settings.watched_tasks[{i}]")
+        okr = w_.get("ok_results", [0])
+        if not isinstance(okr, list) or not okr or not all(type(x) is int and 0 <= x <= 0xFFFFFFFF for x in okr):
+            raise RegistryError(f"settings.watched_tasks[{i}].ok_results: non-empty list of exit codes 0..4294967295")
         if not TASK_NAME.match(str(w_.get("name", ""))) or type(w_.get("max_age_minutes")) is not int or w_["max_age_minutes"] < 5:
             raise RegistryError(f"settings.watched_tasks[{i}]: name CDB-APEX-* and max_age_minutes >= 5")
     return {"health_url": url, "freshness_contract": raw.get("freshness_contract", "config/public_freshness_contract.json"),

@@ -15,6 +15,8 @@
 
 .PARAMETER RepoRoot  Folder containing ops\local_factory and config\ (e.g. a `git archive` extract).
 .PARAMETER RunAsUser Account for the tasks, e.g. DESKTOP-4DDNSCQ\CDB-APEX-Worker (non-admin). Required with -Apply.
+.PARAMETER Interactive  Register for the CURRENT user at limited privilege with NO stored password ("run only when user is logged
+                   on": survives screen lock and sleep, stops at logoff/reboot). Use when the worker password is not at hand.
 .PARAMETER Apply     Actually register. You are prompted for that account's password once; it is not stored by this script.
 .PARAMETER WakeToRun Allow the tasks to wake the computer from sleep.
 #>
@@ -25,6 +27,7 @@ param(
     [string]$DataDir = '',
     [string]$RunAsUser = '',
     [switch]$Apply,
+    [switch]$Interactive,
     [switch]$WakeToRun
 )
 Set-StrictMode -Version Latest
@@ -35,7 +38,9 @@ $Registry = Join-Path $RepoRoot 'config\factory\jobs.json'
 foreach ($p in @($PythonExe, $Cli, $Registry)) {
     if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw "MISSING: $p" }
 }
-if ($Apply -and -not $RunAsUser) { throw '-RunAsUser is required with -Apply' }
+if ($Interactive -and $RunAsUser) { throw 'use either -Interactive or -RunAsUser, not both' }
+if ($Apply -and -not $RunAsUser -and -not $Interactive) { throw '-RunAsUser or -Interactive is required with -Apply' }
+if ($Interactive) { $RunAsUser = "$env:USERDOMAIN\$env:USERNAME" }
 if (-not $DataDir -and $RunAsUser) {
     $short = ($RunAsUser -split '\\')[-1]
     $DataDir = "C:\Users\$short\AppData\Local\CDB-FACTORY"
@@ -50,7 +55,7 @@ $lanes = @(
 "Python : $PythonExe"
 "Factory: $Cli"
 "Data   : $(if ($DataDir) { $DataDir } else { '(default per-user location)' })"
-"RunAs  : $(if ($RunAsUser) { $RunAsUser } else { '(not set)' })"
+"RunAs  : $(if ($RunAsUser) { $RunAsUser } else { '(not set)' })$(if ($Interactive) { '  [interactive: runs only while this user is logged on; no password stored]' })"
 foreach ($l in $lanes) {
     $dataArg = if ($DataDir) { " --data `"$DataDir`"" } else { '' }
     $args_ = "-I -B `"$Cli`" --repo `"$RepoRoot`"$dataArg tick --lane $($l.Lane)"
@@ -61,9 +66,12 @@ if (-not $Apply) { "`nPLAN ONLY. Re-run with -Apply -RunAsUser <account> to regi
 
 if ($DataDir) {
     New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
-    & icacls.exe $DataDir /grant "${RunAsUser}:(OI)(CI)M" | Out-Null
+    if (-not $Interactive) { & icacls.exe $DataDir /grant "${RunAsUser}:(OI)(CI)M" | Out-Null }
 }
-$cred = Get-Credential -UserName $RunAsUser -Message 'Password for the factory scheduler account (not stored)'
+$cred = $null
+if (-not $Interactive) {
+    $cred = Get-Credential -UserName $RunAsUser -Message 'Password for the factory scheduler account (not stored)'
+}
 try {
     foreach ($l in $lanes) {
         if ($l.Name -notlike 'CDB-APEX-FACTORY-*') { throw 'refusing to touch a task outside CDB-APEX-FACTORY-*' }
@@ -76,8 +84,14 @@ try {
             -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes $l.LimitMin) `
             -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
         if ($WakeToRun) { $set.WakeToRun = $true }
-        Register-ScheduledTask -TaskName $l.Name -Action $action -Trigger $trigger -Settings $set `
-            -User $RunAsUser -Password $cred.GetNetworkCredential().Password -RunLevel Limited -Force | Out-Null
+        if ($Interactive) {
+            $principal = New-ScheduledTaskPrincipal -UserId $RunAsUser -LogonType Interactive -RunLevel Limited
+            Register-ScheduledTask -TaskName $l.Name -Action $action -Trigger $trigger -Settings $set `
+                -Principal $principal -Force | Out-Null
+        } else {
+            Register-ScheduledTask -TaskName $l.Name -Action $action -Trigger $trigger -Settings $set `
+                -User $RunAsUser -Password $cred.GetNetworkCredential().Password -RunLevel Limited -Force | Out-Null
+        }
         "REGISTERED $($l.Name)"
     }
 } finally {

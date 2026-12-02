@@ -30,6 +30,8 @@ certified publisher; the scheduler only *triggers* certified pieces and *verifie
 1. Extract only what is needed (the clone is sparse): `git archive --format=zip -o factory.zip <commit> ops config`, expand to e.g. `C:\CDB\factory`.
 2. `.\ops\local_factory\windows\Test-CdbFactory.ps1 -RepoRoot C:\CDB\factory` -> expect `FACTORY_SMOKE_PASS`.
 3. `.\ops\local_factory\windows\Register-CdbFactoryTasks.ps1 -RepoRoot C:\CDB\factory` (plan only); then add `-Apply -RunAsUser '<machine>\CDB-APEX-Worker'`. It registers only `CDB-APEX-FACTORY-FAST-V1` (5 min) and `CDB-APEX-FACTORY-CYCLE-V1` (15 min).
+   - Worker account (unattended across reboots; asks for that account's password once, never stored): `-Apply -RunAsUser '<machine>\CDB-APEX-Worker'`. The worker must be able to *see* the CDB-APEX-* tasks, or `automation-task-health` will report them missing.
+   - No password at hand: `-Apply -Interactive` registers for the current user at limited privilege (no password stored); runs while that user is logged on, including locked/asleep, but **stops at logoff or reboot**.
 4. Give that account the ops alert variables `TELEGRAM_OPS_BOT_TOKEN` and `TELEGRAM_OPS_CHAT_ID`. Without them alerts are journaled only.
 5. Check: `python -I -B ops\local_factory\cli.py status`.
 
@@ -44,8 +46,11 @@ It ships **disabled** as a template. Do not enable it until all of these are tru
 - [ ] Writer exclusion is confirmed: no Actions publisher is active (lean profile merged (PR #1138), Actions schedules off).
 - [ ] The final step `verify-live-freshness` passes against production: the cycle is only "done" when customers see fresh data.
 
+## Per-task exit codes (`watched_tasks[].ok_results`)
+A monitor task may exit non-zero by design (for example a freshness checker returning "stale"). List such codes in `ok_results` (default `[0]`) so `automation-task-health` does not alarm on them; any other code still alerts.
+
 ## Not covered yet (honest list)
-- The Windows adapters (`winsched.py` PowerShell calls and the `Register`/`Test` scripts) have not run on Windows.
+- Verified on the Windows host (2026-12-02): selftest, registry, NTFS locking, the task-listing adapter, the production health probe over the host's TLS. **Not yet run on Windows:** `Start-ScheduledTask` triggering (`run_and_wait`), `Register-CdbFactoryTasks.ps1 -Apply`, alert delivery.
 - The P1 customer-data jobs in the takeover doc (dashboard feeds, AI tracker, status.json, detection rules, SLA heartbeat) are not implemented here; add them as jobs once their commands are known.
 - One laptop is a single point of failure. Mitigations here: catch-up, restart-on-failure, watchdog and alerts. The power plan (never sleep on AC) is yours to set; this package changes none.
 - Alerts reach you only if the ops channel is configured and the laptop has internet.
