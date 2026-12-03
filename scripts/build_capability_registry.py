@@ -31,6 +31,10 @@ OUTPUT = REPO_ROOT / "data/quality/frontend_capability_registry.json"
 # category: CUSTOMER_UI | API_ONLY | ADMIN | INTERNAL | DEPRECATED
 # status (CUSTOMER_UI only): live | orphan | form_only | static_content | interactive_docs
 CLASSIFICATIONS = {
+    # P0 R37 2026-12-04: customer-facing STALE-labelled last verified publication, backed by /api/v1/intel/last-verified.json.
+    "last-verified.html": ("CUSTOMER_UI", "live",
+        "Read-only page over the last verified publication, always labelled STALE with its real age while live intelligence is "
+        "unavailable; free-tier public projection only (workers/intel-gateway/src/last-verified-snapshot.js). noindex."),
     # P0 2026-11-17: inspected the new, real public API-driven surfaces.
     "command-floor.html": ("CUSTOMER_UI", "live",
         "Public operations console backed by /api/feed and /api/v1/intel/*; degraded sources are labeled, not invented."),
