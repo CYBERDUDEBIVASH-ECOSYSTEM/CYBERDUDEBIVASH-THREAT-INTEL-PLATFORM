@@ -78,7 +78,9 @@ test("the EICC template is the shipped index.html block, byte for byte", () => {
 // `data.items` never read, leaving window.__GOC_LIVE_INTEL empty
 // (observed live 2026-09-25).
 test("the AI-brain template is the shipped index.html block, byte for byte", () => {
-  const m = INDEX.match(/<!-- CDB-AI-BRAIN-INIT-v145 -->\n<script>\n([\s\S]*?)\n<\/script>\n<!-- \/CDB-AI-BRAIN-INIT-v145 -->/);
+  // Built with new RegExp(): Semgrep's JavaScript parser cannot parse a regex literal that begins `/<!--` (it reads an
+  // HTML-comment opener), and the Gateway SAST gate fails closed on any parse error. The pattern is unchanged.
+  const m = INDEX.match(new RegExp("<!-- CDB-AI-BRAIN-INIT-v145 -->\\n<script>\\n([\\s\\S]*?)\\n<\\/script>\\n<!-- \\/CDB-AI-BRAIN-INIT-v145 -->"));
   assert.ok(m, "AI-brain block present in index.html");
   assert.equal(read("scripts/ai_brain_patch.js").trim(), m[1],
     "scripts/ai_brain_patch.js drifted from index.html: the pipeline re-injection would ship different code");

@@ -39,7 +39,9 @@ test('workflow executes regression and Wrangler dry-run before creating producti
 });
 
 test('CI clipboard handling is non-persistent, GUI-free, and cannot hang indefinitely', () => {
-  assert.ok(workflow.includes('cancel-in-progress: true'));
+  // An in-flight run holds a short-lived production credential with revocation pending: it must never be cancelled.
+  assert.ok(workflow.includes('cancel-in-progress: false'));
+  assert.equal(workflow.includes('cancel-in-progress: true'), false);
   assert.ok(workflow.includes('Install zero-persistence clipboard sink'));
   assert.ok(workflow.includes('cat >/dev/null'));
   assert.equal(workflow.includes('xvfb-run'), false);
@@ -48,17 +50,18 @@ test('CI clipboard handling is non-persistent, GUI-free, and cannot hang indefin
   assert.ok(workflow.includes('timeout-minutes: 6'));
 });
 
-test('P0: authenticated production certification triggers on paid IOC exporter and publisher changes', () => {
-  const pushBlock = workflow.split('workflow_dispatch:')[0];
-  for (const file of [
-    'workers/intel-gateway/src/api-extensions.js',
-    'scripts/generate_api_manifests.py',
-    'scripts/public_api_sanitizer.py',
-    'workers/swarm-live/scripts/certification-ioc-candidates.mjs',
-  ]) {
-    assert.ok(pushBlock.includes(`      - '${file}'`), `missing V4.47 push path for ${file}`);
+test('P0: authenticated production certification is manual-only, SHA-bound and cannot overlap credential lifecycles', () => {
+  // It mints and revokes a short-lived production credential, so no push, pull_request, schedule or workflow_run
+  // trigger may start it (paid IOC exporter/publisher changes are certified by an operator dispatching this workflow).
+  const triggers = workflow.slice(workflow.indexOf('\non:'), workflow.indexOf('\npermissions:'));
+  assert.ok(triggers.includes('  workflow_dispatch:'));
+  for (const forbidden of ['push:', 'pull_request', 'pull_request_target:', 'schedule:', 'workflow_run:', 'workflow_call:', 'repository_dispatch:']) {
+    assert.equal(triggers.includes(forbidden), false, `V4.47 must not be triggered by ${forbidden}`);
   }
-  assert.ok(workflow.includes('workflow_dispatch: {}'));
-  assert.ok(pushBlock.includes('    branches: [main]'), 'V4.47 push scope must remain main-only');
-  assert.ok(workflow.includes('cancel-in-progress: true'), 'V4.47 cannot overlap credential lifecycles');
+  assert.ok(triggers.includes('approved_commit_sha:') && triggers.includes('required: true'));
+  assert.ok(workflow.includes("github.event_name == 'workflow_dispatch'"));
+  assert.ok(workflow.includes("github.ref == 'refs/heads/main'"));
+  assert.ok(workflow.includes('inputs.approved_commit_sha == github.sha'), 'V4.47 must run only the exact approved main HEAD');
+  assert.ok(workflow.includes('group: swarm-v4470-authenticated-production-e2e'), 'V4.47 cannot overlap credential lifecycles');
+  assert.ok(workflow.includes('cancel-in-progress: false'));
 });

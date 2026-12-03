@@ -225,10 +225,15 @@ const CONTROLS = [
     tests: [T("publication-truth.test.js"), T("watchdog-e2e.test.js")],
   },
   {
+    // A paid feed is edge-cacheable only if BOTH layers fail: the feed handler's own header AND the global
+    // enforcePrivateDelivery() layer that forces every credential-bearing response to `private, no-store`
+    // (credential-response cache isolation). Mutating the handler alone is masked by the global layer, which is
+    // defence in depth working as designed, so the control removes both to model the real regression.
     id: "paid_feed_edge_cached",
-    file: "workers/intel-gateway/src/index.js",
-    find: "      ? { ...feedTruth.headers, \"Cache-Control\": \"private, no-store\" }",
-    replace: "      ? { ...feedTruth.headers, \"Cache-Control\": \"public, max-age=120\" }",
+    edits: [
+      { file: "workers/intel-gateway/src/index.js", find: "      ? { ...feedTruth.headers, \"Cache-Control\": \"private, no-store\" }", replace: "      ? { ...feedTruth.headers, \"Cache-Control\": \"public, max-age=120\" }" },
+      { file: "workers/intel-gateway/src/index.js", find: "  if (explicitPrivate || !directives.includes(\"no-store\") || directives.some(value =>", replace: "  if (false) if (explicitPrivate || !directives.includes(\"no-store\") || directives.some(value =>" },
+    ],
     tests: [T("watchdog-e2e.test.js")],
   },
   // ---- MSSP tenant self-service (mssp-tenants.js) ----
