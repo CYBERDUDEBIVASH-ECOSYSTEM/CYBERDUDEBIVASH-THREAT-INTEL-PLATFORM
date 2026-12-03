@@ -32,6 +32,7 @@
   .kpi { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
   .kpi b { display:block; font-size:24px; }
   .kpi span { color:var(--muted); font-size:13px; }
+  .kpi-note { grid-column:1 / -1; margin:0; color:var(--muted); font-size:12px; }
   .tools { display:flex; flex-wrap:wrap; gap:10px; margin:14px 0; }
   .tools input, .tools select { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:10px 12px; font:inherit; min-height:44px; }
   .tools input { flex:1 1 220px; }
@@ -39,10 +40,10 @@
   button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
   ul.list { list-style:none; margin:0; padding:0; display:grid; gap:10px; }
   li.card { background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--line); border-radius:10px; padding:12px 14px; }
-  li.card[data-sev="CRITICAL"] { border-left-color:var(--red); }
-  li.card[data-sev="HIGH"] { border-left-color:var(--orange); }
-  li.card[data-sev="MEDIUM"] { border-left-color:var(--yellow); }
-  li.card[data-sev="LOW"] { border-left-color:var(--green); }
+  li.card[data-band="B9"] { border-left-color:var(--red); }
+  li.card[data-band="B7"] { border-left-color:var(--orange); }
+  li.card[data-band="B4"] { border-left-color:var(--yellow); }
+  li.card[data-band="B0"] { border-left-color:var(--green); }
   .row { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:baseline; }
   .cve { font:600 14px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
   .chip { font-size:12px; font-weight:700; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted); }
@@ -74,7 +75,7 @@
     <label class="visually" for="q" style="position:absolute;left:-9999px">Search advisories</label>
     <input id="q" type="search" placeholder="Search CVE, title or source" autocomplete="off">
     <label class="visually" for="sev" style="position:absolute;left:-9999px">Severity</label>
-    <select id="sev"><option value="">All severities</option><option>CRITICAL</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option><option value="UNRATED">Unrated</option></select>
+    <select id="sev" aria-label="CVSS band"><option value="">All CVSS bands</option><option value="B9">CVSS 9.0+</option><option value="B7">CVSS 7.0\u20138.9</option><option value="B4">CVSS 4.0\u20136.9</option><option value="B0">CVSS below 4.0</option><option value="NONE">No CVSS score</option></select>
     <button id="refresh" type="button">Refresh</button>
   </div>
 
@@ -94,7 +95,12 @@
 
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; }
   function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
-  function sevOf(it) { var s = String((it && (it.severity || it.cvss_severity)) || '').toUpperCase(); return /^(CRITICAL|HIGH|MEDIUM|LOW)$/.test(s) ? s : 'UNRATED'; }
+  // The public (free-tier) projection carries the published CVSS score but withholds severity labels and KEV status. The page therefore
+  // buckets the published CVSS score into bands and never prints a severity label, or a KEV/"0" count, the record did not supply.
+  function bandOf(it) { var n = it && typeof it.cvss_score === 'number' && isFinite(it.cvss_score) ? it.cvss_score : null; if (n === null) return 'NONE'; return n >= 9 ? 'B9' : n >= 7 ? 'B7' : n >= 4 ? 'B4' : 'B0'; }
+  var BAND_LABEL = { B9: 'CVSS 9.0+', B7: 'CVSS 7.0\u20138.9', B4: 'CVSS 4.0\u20136.9', B0: 'CVSS below 4.0', NONE: 'No CVSS score' };
+  function hasKevField(it) { return !!it && (it.kev === true || it.kev === false || it.kev_present === true || it.kev_present === false || typeof it.kev_status === 'string'); }
+  function isKev(it) { return !!it && (it.kev === true || it.kev_present === true || (typeof it.kev_status === 'string' && /^(true|yes|known|listed)$/i.test(it.kev_status))); }
   function httpsUrl(u) { try { var p = new URL(String(u)); return p.protocol === 'https:' ? p.href : null; } catch (e) { return null; } }
   function utc(iso) { var t = Date.parse(iso); return isFinite(t) ? new Date(t).toUTCString().replace('GMT', 'UTC') : String(iso || 'unknown'); }
   function ageLabel(sec) {
@@ -113,11 +119,16 @@
 
   function renderKpis() {
     var box = $('kpis'); clear(box);
-    var counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNRATED: 0 }, kev = 0;
-    state.items.forEach(function (it) { counts[sevOf(it)]++; if (it && (it.kev === true || it.kev_present === true || (typeof it.kev_status === 'string' && /^(true|yes|known|listed)$/i.test(it.kev_status)))) kev++; });
-    [['Advisories shown', state.items.length], ['Critical', counts.CRITICAL], ['High', counts.HIGH], ['Known exploited', kev], ['Publication age', ageLabel(liveAge())]].forEach(function (k) {
+    var counts = { B9: 0, B7: 0, B4: 0, B0: 0, NONE: 0 }, kev = 0, kevKnown = false;
+    state.items.forEach(function (it) { counts[bandOf(it)]++; if (hasKevField(it)) kevKnown = true; if (isKev(it)) kev++; });
+    var tiles = [['Advisories shown', state.items.length], [BAND_LABEL.B9, counts.B9], [BAND_LABEL.B7, counts.B7]];
+    if (kevKnown) tiles.push(['Known exploited', kev]);   // omitted, never "0", when the snapshot does not carry KEV status
+    tiles.push(['Publication age', ageLabel(liveAge())]);
+    tiles.forEach(function (k) {
       var d = el('div', 'kpi'); d.appendChild(el('b', null, k[1])); d.appendChild(el('span', null, k[0])); box.appendChild(d);
     });
+    var note = el('p', 'kpi-note', 'Counts use each advisory\u2019s published CVSS score. Severity labels and known-exploited (KEV) status are not part of this public view.');
+    box.appendChild(note);
     box.hidden = false;
   }
 
@@ -126,14 +137,13 @@
     clear(ul);
     state.items.forEach(function (it) {
       if (!it || typeof it !== 'object') return;
-      var s = sevOf(it);
+      var s = bandOf(it);
       var cve = String(it.cve_id || it.id || '');
       var hay = (cve + ' ' + (it.title || '') + ' ' + (it.source || '') + ' ' + (it.description || '')).toLowerCase();
       if ((sev && s !== sev) || (q && hay.indexOf(q) === -1)) return;
-      var li = el('li', 'card'); li.setAttribute('data-sev', s);
-      var row = el('div', 'row'); row.appendChild(el('span', 'cve', cve || 'advisory')); row.appendChild(el('span', 'chip', s));
-      if (typeof it.cvss_score === 'number') row.appendChild(el('span', 'chip', 'CVSS ' + it.cvss_score));
-      if (it.kev === true || it.kev_present === true) row.appendChild(el('span', 'chip kev', 'KEV'));
+      var li = el('li', 'card'); li.setAttribute('data-band', s);
+      var row = el('div', 'row'); row.appendChild(el('span', 'cve', cve || 'advisory')); if (typeof it.cvss_score === 'number') row.appendChild(el('span', 'chip', 'CVSS ' + it.cvss_score)); else row.appendChild(el('span', 'chip', BAND_LABEL.NONE));
+      if (isKev(it)) row.appendChild(el('span', 'chip kev', 'KEV'));
       li.appendChild(row);
       li.appendChild(el('div', 'title', it.title || cve));
       if (it.description) li.appendChild(el('p', 'desc', String(it.description).slice(0, 280) + (String(it.description).length > 280 ? '…' : '')));
