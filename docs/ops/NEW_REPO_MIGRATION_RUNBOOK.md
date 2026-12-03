@@ -89,6 +89,16 @@ change with the repository owner.
 * Circuit breaker on: 150 runs/day cap, alert at 75 and 120, burst limit 40/hour; the ratchet tests fail any PR that raises usage.
 * One push per PR iteration, draft PRs until ready, no bot that pushes commits.
 
+## Action allowlist and Dependabot (strict profile, added after the transfer)
+
+* The repository's allowed-actions list is GENERATED from the workflow files, never typed by hand (Dependabot had already bumped four pinned
+  SHAs on the new repository within minutes of the transfer, which would have made a hand-typed list wrong):
+  `python3 ops/actions_budget/allowed_actions.py | gh api -X PUT repos/$N/actions/permissions/selected-actions --input -`
+  GitHub-owned actions are allowed as a class; every other action is an exact full-SHA pattern, and a tag reference is refused.
+* Dependabot is limited to ONE grouped pull request per month (it opened four in 35 minutes on arrival). After merging one, re-run the command
+  above so the new pins are approved, then confirm `CI result` is green.
+* Keep Actions disabled until this change is merged and the profile is applied: on arrival the old per-gate workflows were still on `main`.
+
 ## Rollback
 
 * Transfer: the new owner can transfer the repository back (it must be accepted again). Do not delete anything on either side.
