@@ -26,21 +26,12 @@
 
 name: repository-integrity-check v201.0
 
+# CONSOLIDATED (Actions strict profile v2, PR 5): the push-to-main validation is now a REUSABLE gate called by .github/workflows/ci.yml
+# (path-routed by config/ci_gates.json), so it adds no run of its own. The weekly schedule below is the only standalone trigger left.
+# Removed: the push trigger, the workflow-level and job-level `concurrency` (inside a called workflow `github.workflow` is the
+# caller's name) and the empty `needs: []` (a job with no `needs` is already independent). Do not re-add them.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'production_manifest.yaml'
-      - 'COMPONENT_REGISTRY.json'
-      - 'REPOSITORY_STATUS.md'
-      - 'PRODUCTION_RUNTIME.md'
-      - 'LEGACY_COMPONENTS.md'
-      - 'TRANSFORMATION_STATUS.md'
-      - 'ARCHITECTURE_DECISIONS.md'
-      - 'workers/**/wrangler.toml'
-      - '.github/workflows/**'
-      - 'scripts/validate_canonical_docs.py'
-      - 'scripts/detect_repository_drift.py'
+  workflow_call:
   workflow_dispatch: {}
   schedule:
     - cron: '17 6 * * 1'  # weekly safety net, catches drift not tied to one of the paths above
@@ -52,9 +43,6 @@ on:
 # no git writes) so cancelling a superseded run is safe -- unlike the
 # sentinel-data-writer group used by write-side workflows, which needs
 # cancel-in-progress: false to avoid racing mid-write state.
-concurrency:
-  group: repository-integrity-check
-  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -64,9 +52,6 @@ jobs:
     name: Validate canonical documentation
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    concurrency:
-      group: repository-integrity-validate-${{ github.ref }}
-      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -80,10 +65,6 @@ jobs:
     name: Detect repository drift (informational)
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    concurrency:
-      group: repository-integrity-drift-${{ github.ref }}
-      cancel-in-progress: true
-    needs: []  # deliberately independent of the job above -- a validation failure should not hide the drift report
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

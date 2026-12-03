@@ -38,23 +38,42 @@ MANDATE_TARGETS = {
     "automatic_workflows_with_secrets": 0,
     "automatic_chains": 0,
     "automatic_recon_keyword": 0,
+    "invoked_with_concurrency": 0,
 }
 # The highest ceilings ever allowed. PR 1 measured 2026-12-02 (338 est/day); PR 2 (scheduled workflows leave
-# Actions) lowered five of them; PR 3 (concurrency on the last three gates) lowered one more. Config ceilings must be <= these.
+# Actions) lowered five of them; PR 3 (concurrency on the last three gates) lowered one more; PR 4 (one consolidated CI workflow) lowered three; PR 5 met the fan-out mandate (2 per PR commit, 2 per main push). Config ceilings must be <= these.
 # Lower them together, never raise.
 LEGACY_CEILINGS = {
     "scheduled_runs_per_day": 0.429,
-    "runs_per_pr_commit": 12,
-    "runs_per_main_push": 14,
-    "est_runs_per_day": 324.43,
+    "runs_per_pr_commit": 2,
+    "runs_per_main_push": 2,
+    "est_runs_per_day": 52.43,
     "automatic_without_concurrency": 0,
     "jobs_without_timeout": 0,
     "jobs_timeout_over_cap": 1,
     "non_ubuntu_jobs": 0,
-    "automatic_workflows_with_secrets": 6,
-    "automatic_chains": 3,
+    "automatic_workflows_with_secrets": 3,
+    "automatic_chains": 1,
     "automatic_recon_keyword": 0,
+    "invoked_with_concurrency": 0,
 }
+
+
+# Workflows allowed to fire automatically in a freshly created or transferred repository (apply_actions_profile.py disables the
+# rest on day one). It may only SHRINK. Every other workflow that has an automatic trigger today must be named in
+# DISABLED_ON_DAY_ONE, so a NEW automatic workflow cannot appear without a conscious decision.
+LEGACY_AUTOMATIC_ALLOWLIST = {"ci.yml", "pages-fast-publish.yml", "repository-integrity-check.yml", "sast-security-scan.yml",
+                               "sbom-generation.yml"}
+DISABLED_ON_DAY_ONE = {"revenue-orchestrator.yml"}  # repository_dispatch only; waits on the owner's answer about who dispatches
+
+
+def test_automatic_allowlist_only_shrinks_and_every_automatic_workflow_is_decided():
+    allow = set(json.loads(CONFIG.read_text(encoding="utf-8"))["automatic_allowlist"])
+    assert allow <= LEGACY_AUTOMATIC_ALLOWLIST, f"allowlist grew: {allow - LEGACY_AUTOMATIC_ALLOWLIST}"
+    automatic = {w["file"] for w in ab.load_workflows(WORKFLOWS) if ab._is_automatic(w)}
+    undecided = automatic - allow - DISABLED_ON_DAY_ONE
+    assert not undecided, f"new automatic workflow(s) need an explicit decision (allowlist or DISABLED_ON_DAY_ONE): {sorted(undecided)}"
+    assert allow <= automatic, f"allowlisted without an automatic trigger (dead entry): {sorted(allow - automatic)}"
 
 
 # The runtime circuit breaker (ops/local_factory/actions_usage.py) reads this block. It may only get STRICTER.
@@ -246,3 +265,86 @@ def test_audit_is_read_only_and_deterministic():
     b = json.dumps(ab.audit(WORKFLOWS, CONFIG), sort_keys=True)
     assert a == b
     assert _tree_hash(WORKFLOWS) == before
+
+
+def test_reusable_workflows_count_once_through_their_caller(tmp_path):
+    _write(tmp_path, "caller.yml", """
+        name: Caller
+        on:
+          pull_request:
+          push: {branches: [main]}
+        concurrency: {group: c}
+        permissions: {contents: read}
+        jobs:
+          gate:
+            uses: ./.github/workflows/callee.yml
+            secrets:
+              TOKEN_A: ${{ secrets.TOKEN_A }}
+    """)
+    _write(tmp_path, "callee.yml", """
+        name: Callee
+        on:
+          workflow_call:
+            secrets: {TOKEN_A: {required: false}}
+          workflow_dispatch:
+        jobs:
+          t:
+            runs-on: ubuntu-latest
+            timeout-minutes: 5
+            steps: [{run: "echo ${{ secrets.TOKEN_A }}"}]
+    """)
+    m, _ = ab.measure(ab.load_workflows(tmp_path), MODEL)
+    assert m["runs_per_pr_commit"] == 1 and m["runs_per_main_push"] == 1      # the callee adds no run of its own
+    assert m["automatic_without_concurrency"] == 0                            # a called workflow needs none
+    assert m["automatic_workflows_with_secrets"] == 1                         # the consumer counts, the forwarding caller does not
+    assert m["invoked_with_concurrency"] == 0 and m["jobs_without_timeout"] == 0
+
+
+def test_a_called_workflow_with_its_own_concurrency_is_flagged(tmp_path):
+    _write(tmp_path, "callee.yml", """
+        name: Callee
+        on: {workflow_call: null}
+        concurrency: {group: "${{ github.workflow }}-${{ github.ref }}"}
+        jobs:
+          t: {runs-on: ubuntu-latest, timeout-minutes: 5, steps: [{run: echo ok}]}
+    """)
+    _write(tmp_path, "callee2.yml", """
+        name: Callee two
+        on: {workflow_call: null}
+        jobs:
+          t:
+            runs-on: ubuntu-latest
+            timeout-minutes: 5
+            concurrency: {group: x}
+            steps: [{run: echo ok}]
+    """)
+    m, _ = ab.measure(ab.load_workflows(tmp_path), MODEL)
+    assert m["invoked_with_concurrency"] == 2
+
+
+def test_hygiene_rules_still_apply_to_called_workflows(tmp_path):
+    _write(tmp_path, "callee.yml", """
+        name: Callee
+        on: {workflow_call: null}
+        jobs:
+          t: {runs-on: windows-latest, steps: [{run: echo ok}]}
+    """)
+    m, _ = ab.measure(ab.load_workflows(tmp_path), MODEL)
+    assert m["jobs_without_timeout"] == 1 and m["non_ubuntu_jobs"] == 1
+
+
+def test_a_schedule_only_workflow_needs_no_concurrency_but_an_event_driven_one_does(tmp_path):
+    _write(tmp_path, "weekly.yml", """
+        name: Weekly
+        on: {schedule: [{cron: "0 3 * * 1"}], workflow_dispatch: null}
+        jobs:
+          t: {runs-on: ubuntu-latest, timeout-minutes: 5, steps: [{run: echo ok}]}
+    """)
+    _write(tmp_path, "pushy.yml", """
+        name: Pushy
+        on: {push: {branches: [main]}}
+        jobs:
+          t: {runs-on: ubuntu-latest, timeout-minutes: 5, steps: [{run: echo ok}]}
+    """)
+    m, _ = ab.measure(ab.load_workflows(tmp_path), MODEL)
+    assert m["automatic_without_concurrency"] == 1       # only the push-driven one

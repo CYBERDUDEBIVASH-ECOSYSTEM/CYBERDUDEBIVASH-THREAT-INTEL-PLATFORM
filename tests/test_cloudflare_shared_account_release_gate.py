@@ -194,6 +194,9 @@ def test_existing_finops_gate_cannot_skip_shared_account_zero_overage_contract()
     workflow = (ROOT / ".github/workflows/r2-finops-regression-gate.yml").read_text(encoding="utf-8")
     assert "ops/cloudflare_shared_account_release_gate.py --validate-policy" in workflow
     assert "tests/test_cloudflare_shared_account_release_gate.py" in workflow
-    assert "'config/cloudflare_shared_account_zero_overage.json'" in workflow
-    assert "'ops/cloudflare_shared_account_release_gate.py'" in workflow
-    assert "'tests/test_cloudflare_shared_account_release_gate.py'" in workflow
+    # Path routing moved to config/ci_gates.json when the gates were consolidated into ci.yml (strict profile v2, PR 4).
+    gate = json.loads((ROOT / "config/ci_gates.json").read_text(encoding="utf-8"))["gates"]["r2_finops_regression"]
+    assert gate["pull_request"]["paths"] is None, "pull requests must run the gate unconditionally"
+    for path in ("config/cloudflare_shared_account_zero_overage.json", "ops/cloudflare_shared_account_release_gate.py",
+                 "tests/test_cloudflare_shared_account_release_gate.py"):
+        assert path in gate["push"]["paths"], path

@@ -1,19 +1,11 @@
 name: SENTINEL APEX presentation branding
+# CONSOLIDATED (Actions strict profile v2, PR 4): this gate is a REUSABLE workflow called by .github/workflows/ci.yml
+# (path-routed by config/ci_gates.json). Removed here: the push/pull_request triggers and the workflow-level `concurrency`
+# (inside a called workflow `github.workflow` is the caller's name, so a per-gate group would collide with the other gates).
+# Do not re-add push/pull_request triggers or workflow-level concurrency; manual runs use workflow_dispatch where present.
 on:
-  pull_request:
-    paths:
-      - 'scripts/sentinel-branding.cjs'
-      - 'scripts/sentinel-branding.test.cjs'
-      - 'scripts/build_dist_artifact.py'
-      - 'llms.txt'
-      - 'llms-full.txt'
-      - 'manifest.json'
-      - 'platform/frontend/src/app/layout.tsx'
-      - '.github/workflows/sentinel-branding-check.yml'
+  workflow_call:
   workflow_dispatch:
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -22,8 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
       - run: node --test scripts/sentinel-branding.test.cjs

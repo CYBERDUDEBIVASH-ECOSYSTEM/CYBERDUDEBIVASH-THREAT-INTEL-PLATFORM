@@ -46,57 +46,21 @@
 
 name: R2 FinOps Regression Gate v201.0
 
+# CONSOLIDATED (Actions strict profile v2, PR 4): this gate is a REUSABLE workflow called by .github/workflows/ci.yml
+# (path-routed by config/ci_gates.json). Removed here: the push/pull_request triggers and the workflow-level `concurrency`
+# (inside a called workflow `github.workflow` is the caller's name, so a per-gate group would collide with the other gates).
+# Do not re-add push/pull_request triggers or workflow-level concurrency; manual runs use workflow_dispatch where present.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'scripts/r2_upload.py'
-      - 'scripts/tlp_public_boundary.py'
-      - 'tests/test_p0_worker_tlp_publication_parity.py'
-      - 'tests/test_p0_721_public_boundary.py'
-      - 'scripts/r2_resync_manifests.py'
-      - 'scripts/p0_r2_public_feed_diagnostic.mjs'
-      - 'tests/test_p0_r2_resync_worker_preflight.py'
-      - 'scripts/r2_cost_guard.py'
-      - 'scripts/r2_report_publisher.py'
-      - 'scripts/r2_reports_verifier.py'
-      - 'scripts/r2_reports_purge.py'
-      - 'scripts/r2_lifecycle_manager.py'
-      - 'config/r2_lifecycle_policy.json'
-      - 'config/cloudflare_pre_revenue_guard.json'
-      - 'config/cloudflare_shared_account_zero_overage.json'
-      - 'ops/cloudflare_shared_account_release_gate.py'
-      - 'tests/test_cloudflare_shared_account_release_gate.py'
-      - 'workers/intel-gateway/wrangler.toml'
-      - 'tests/test_cloudflare_pre_revenue_guard.py'
-      - 'scripts/cloudflare_workload_guard.py'
-      - 'config/cloudflare_worker_workload_baseline.json'
-      - 'tests/test_cloudflare_workload_guard.py'
-      - 'workers/**/wrangler.*'
-      - 'scripts/r2_state_sync.py'
-      - 'scripts/backup_r2.py'
-      - 'scripts/backup_kv_to_r2.py'
-      - 'scripts/cloudflare_metered_backup_guard.py'
-      - 'tests/test_cloudflare_metered_backup_guard.py'
-      - 'agent/backup/backup_engine.py'
-      - 'scripts/p0_r2_stix_manifest_diagnostic.py'
-      - '.github/workflows/generate-and-sync.yml'
-      - '.github/workflows/sentinel-apex.yml'
-      - '.github/workflows/automated-backup.yml'
-      - 'tests/test_r2_*.py'
-      - 'tests/test_backup_*.py'
-      - 'tests/test_p0_r2_stix_manifest_diagnostic_read_only.py'
-      - 'tests/test_p0_paid_pro_final_r2_parity.py'
-  pull_request:
-    branches: [main]
+  workflow_call:
+    secrets:
+      TELEGRAM_OPS_BOT_TOKEN:
+        required: false
+      TELEGRAM_OPS_CHAT_ID:
+        required: false
   workflow_dispatch: {}
 
 permissions:
   contents: read
-
-concurrency:
-  group: r2-finops-regression-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   r2-finops-regression:

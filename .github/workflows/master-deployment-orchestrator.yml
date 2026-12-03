@@ -5,6 +5,9 @@ name: "SENTINEL APEX -- Master Deployment Orchestrator v201.0"
 # update production manifests, trigger production release.
 # All other workflows are FORBIDDEN from pushing to production.
 
+# DEPRECATED AUTOMATIC TRIGGER (Actions strict profile v2, PR 5, 2026-12-02): removed trigger(s): workflow_run (deploy-worker, completed).
+# deploy-worker is manual-only, so this chain never fired automatically; it stays runnable by hand (workflow_dispatch).
+# Do not re-add it; see docs/ops/ACTIONS_STRICT_PROFILE_V2.md.
 on:
   workflow_dispatch:
     inputs:
@@ -28,13 +31,6 @@ on:
         options:
           - "false"
           - "true"
-  workflow_run:
-    # v184.0 FIX: corrected workflow name from "SENTINEL APEX -- Worker Deploy"
-    # to "deploy-worker" (the actual name field in deploy-worker.yml).
-    # Previous name caused master orchestrator to NEVER auto-trigger post-deploy.
-    workflows: ["deploy-worker"]
-    types:
-      - completed
 
 # DEPLOYMENT MUTEX -- NO TWO DEPLOYMENTS MAY RUN SIMULTANEOUSLY
 concurrency:

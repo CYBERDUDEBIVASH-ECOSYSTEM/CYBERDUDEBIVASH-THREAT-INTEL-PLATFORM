@@ -12,19 +12,11 @@
 #     @master drift risk; exit-code=0 means it still won't fail the build).
 name: platform-build-deploy v201.0
 
+# DEPRECATED AUTOMATIC TRIGGER (Actions strict profile v2, PR 5, 2026-12-02): removed trigger(s): push (main) and pull_request (main).
+# Helm/Terraform/service-build validation for platform/** is disabled on day one by the owner; it stays runnable by hand (workflow_dispatch).
+# Do not re-add it; see docs/ops/ACTIONS_STRICT_PROFILE_V2.md.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "platform/**"
-      - ".github/workflows/platform-build-deploy.yml"
-      - ".gitleaks.toml"
-      - "ruff.toml"
-  pull_request:
-    branches: [main]
-    paths:
-      - "platform/**"
-      - ".github/workflows/platform-build-deploy.yml"
+  workflow_dispatch: {}
 
 # Prevent concurrent runs on the same ref.
 # On push: cancel in-progress; old PR builds are superseded by new pushes.

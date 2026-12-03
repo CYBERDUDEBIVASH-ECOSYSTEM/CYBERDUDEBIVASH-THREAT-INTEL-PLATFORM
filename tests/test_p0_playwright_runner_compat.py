@@ -65,7 +65,11 @@ class PlaywrightRunnerCompatibilityTests(unittest.TestCase):
             r"(?m)^      - name: Install browser for P0 customer freshness regressions\n"
             r"        timeout-minutes: 10\n        run: \|$",
         )
-        self.assertIn("cancel-in-progress: true", source)
+        # Concurrency moved to the single caller (ci.yml) when the gates were consolidated; inside a reusable workflow a
+        # per-gate group would collide with its siblings, so the gate must not declare one (tests/test_ci_consolidation.py).
+        ci = (WORKFLOWS["report"].parent / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("cancel-in-progress:", ci)
+        self.assertNotRegex(source, r"(?m)^concurrency:")
         self.assertNotIn("continue-on-error: true", source)
 
     def test_report_gate_executes_this_contract(self):

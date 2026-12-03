@@ -35,11 +35,15 @@ def _load(name):
 
 
 def test_regression_gate_reports_on_every_pull_request_to_main():
-    _, on = _load("intel-gateway-regression-gate.yml")
-    pull_request = on["pull_request"]
+    # The gate is a reusable workflow now; pull requests reach it through ci.yml (strict profile v2, PR 4).
+    import json
+    _, ci_on = _load("ci.yml")
+    pull_request = ci_on["pull_request"]
     assert pull_request.get("branches") == ["main"]
     assert "paths" not in pull_request and "paths-ignore" not in pull_request
-    assert "types" not in pull_request, "default activity types: opened, synchronize, reopened"
+    assert {"opened", "synchronize", "reopened"} <= set(pull_request["types"]), "the default activity types must still trigger"
+    routing = json.loads((Path(__file__).resolve().parents[1] / "config" / "ci_gates.json").read_text(encoding="utf-8"))
+    assert routing["gates"]["intel_gateway_regression"]["pull_request"]["paths"] is None, "no path filter may skip this gate on a pull request"
 
 
 def test_regression_gate_check_names_are_stable_and_never_skipped():

@@ -48,9 +48,11 @@ test('Authenticated E2E mission cannot auto-create production credentials',()=>{
 });
 test('Non-mutating Swarm regression remains eligible on PR and push',()=>{
   const yaml=load('swarm-live-regression-gate.yml');
-  const triggers=getTriggers(yaml);
-  assert.ok(triggers.includes('push'));
-  assert.ok(triggers.includes('pull_request'));
+  // The gate is a reusable workflow called by ci.yml (strict profile v2, PR 4); eligibility lives in config/ci_gates.json.
+  const gate=JSON.parse(readFileSync(resolve(repo,'config','ci_gates.json'),'utf8')).gates.swarm_live_regression;
+  assert.ok(gate.push && gate.push.paths.length>0, 'must route on push');
+  assert.ok(gate.pull_request && gate.pull_request.paths.length>0, 'must route on pull_request');
+  assert.deepEqual(getTriggers(yaml).sort(),['workflow_call','workflow_dispatch']);
   assert.match(yaml,/node --test \.\.\/\.\.\/tests\/p0-swarm-manual-production-authority\.test\.mjs/);
   assert.match(yaml,/npm run deploy:dry/);
   assert.doesNotMatch(yaml,/^\s*run: npx wrangler deploy\s*$/m);

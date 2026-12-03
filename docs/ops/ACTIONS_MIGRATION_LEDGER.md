@@ -37,6 +37,15 @@ Secret and variable **names** only are listed; values stay in the host vault and
 | storage-lifecycle-governance | `storage-lifecycle-governance.yml` | weekly Sun `0 2` | `cold_archive_automation.py` (HOT/WARM/COLD/PURGE rotation, commits manifests) | `GITHUB_TOKEN` | `archive-rotation-weekly` | it commits manifests to git, so the host job needs a deliberate commit path or a non-git manifest store |
 | commercial-customer-ops-certification | `commercial-customer-ops-certification.yml` | daily `17 2` and push to `main` (path-filtered) | entitlement/contract/public-claims gates and authenticated production acceptance probes | `ADMIN_SECRET`, `CDB_WATCHDOG_SINK_*` | `customer-ops-acceptance` | one job ran 35 min; probes belong to runtime monitoring, not CI. Static checks stay runnable locally |
 
+## Added in PR 5 (strict profile v2)
+
+| Entry | Workflow | Removed trigger | Replacement |
+|---|---|---|---|
+| malware-customer-benchmark | `malware-customer-benchmark.yml` | push to `main` (request file or benchmark code changed) | run by hand (`workflow_dispatch`) after a request changes; it uses threat-feed credentials, so a local factory job is the long-term home. **Owner: confirm you do not rely on it running automatically** |
+| frontend-integrity-sync (bot commit) | `frontend-integrity-sync.yml` | the `sync-on-pr` job that pushed a regenerated registry onto PR branches | author runs `python3 scripts/frontend_integrity.py generate` and commits `config/frontend_checksums.json`; the read-only gate fails with that instruction |
+| platform-build-deploy | `platform-build-deploy.yml` | push and pull_request on `platform/**` | run by hand; disabled on day one by the owner |
+| master-deployment-orchestrator, post-deploy-validation | same names | `workflow_run` on `deploy-worker` (which is manual-only, so they never fired) | run by hand |
+
 ## Unchanged by design
 
 * `sast-security-scan`: daily -> **weekly** (Mondays 02:00 UTC), still runs on pull requests and pushes to `main`. Its scheduled

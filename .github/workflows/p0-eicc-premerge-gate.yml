@@ -2,25 +2,15 @@
 # Read-only, separate concurrency and no Cloudflare/GitHub Pages write permissions.
 name: P0 EICC Premerge Browser Gate
 
+# CONSOLIDATED (Actions strict profile v2, PR 4): this gate is a REUSABLE workflow called by .github/workflows/ci.yml
+# (path-routed by config/ci_gates.json). Removed here: the push/pull_request triggers and the workflow-level `concurrency`
+# (inside a called workflow `github.workflow` is the caller's name, so a per-gate group would collide with the other gates).
+# Do not re-add push/pull_request triggers or workflow-level concurrency; manual runs use workflow_dispatch where present.
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'index.html'
-      - 'js/metric-normalize.js'
-      - 'js/homepage-dashboard-engine.js'
-      - 'js/apex-dashboard-snapshot.js'
-      - 'js/sentinel-live-feeds.js'
-      - 'render-test/verify_eicc_zero_fabrication_states.js'
-      - 'tests/test_homepage_live_status_truth_p0.py'
-      - '.github/workflows/p0-eicc-premerge-gate.yml'
+  workflow_call:
 
 permissions:
   contents: read
-
-concurrency:
-  group: p0-eicc-premerge-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
 
 jobs:
   browser:

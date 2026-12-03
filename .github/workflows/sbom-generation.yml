@@ -65,13 +65,10 @@
 
 name: SBOM Generation -- CycloneDX + SPDX v201.0
 
+# DEPRECATED AUTOMATIC TRIGGER (Actions strict profile v2, PR 5, 2026-12-02): removed trigger(s): push (main, path-filtered).
+# Still generated weekly (schedule) and on every published release; the per-push SBOM run duplicated the weekly one.
+# Do not re-add it; see docs/ops/ACTIONS_STRICT_PROFILE_V2.md.
 on:
-  push:
-    branches: [main]
-    paths:
-      - requirements.txt
-      - Dockerfile
-      - "**/*.py"
   release:
     types: [published]
   schedule:
