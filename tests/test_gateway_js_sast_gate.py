@@ -108,6 +108,44 @@ def test_report_rejects_missing_coverage_and_errors():
         gate.validate_report({"results": [], "errors": []}, target)
 
 
+def test_scanner_errors_are_reported_as_kind_level_and_path_only(capsys):
+    target = "workers/intel-gateway/src/__tests__/a.test.js"
+    secret = "AKIAIOSFODNN7EXAMPLE"
+    err = {"code": "3", "level": "warn", "path": target, "message": f"Syntax error near {secret}",
+           "type": ["PartialParsing", [{"path": target, "start": {"line": 81}}]]}
+    doc = {"version": "1.148.0", "results": [], "errors": [err, "junk", {"type": "x" * 500, "path": "../../etc/passwd"}],
+           "paths": {"scanned": [target]}}
+    with pytest.raises(RuntimeError, match="REPORTED_ERRORS"):
+        gate.validate_report(doc, [target])
+    lines = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
+    assert lines[0] == {"scanner": "semgrep", "error": "PartialParsing", "level": "warn", "path": target}
+    assert lines[1]["error"] == "UNKNOWN" and lines[1]["path"] == "UNKNOWN_TARGET"
+    assert len(lines[2]["error"]) <= 40 and lines[2]["path"] == "UNKNOWN_TARGET"
+    assert secret not in json.dumps(lines)
+
+
+def test_main_names_its_own_reason_code_but_never_other_exception_text(tmp_path, monkeypatch, capsys):
+    scope = tmp_path / "scope.json"
+    monkeypatch.setattr(gate.sys, "argv", ["gate", "--scan-from", str(scope)])
+    scope.write_text("{not json", encoding="utf-8")
+    assert gate.main() == 1
+    err = capsys.readouterr().err
+    assert "fail-closed: JSONDecodeError" in err and "Expecting" not in err
+
+    def boom(*_a, **_k):
+        raise RuntimeError("JS_SAST_REPORT_MISSING")
+    monkeypatch.setattr(gate, "scan", boom)
+    assert gate.main() == 1
+    assert "fail-closed: RuntimeError JS_SAST_REPORT_MISSING" in capsys.readouterr().err
+
+    def leak(*_a, **_k):
+        raise RuntimeError("token ghp_secret in /home/runner/work")
+    monkeypatch.setattr(gate, "scan", leak)
+    assert gate.main() == 1
+    err = capsys.readouterr().err
+    assert err.strip().endswith("fail-closed: RuntimeError") and "ghp_" not in err
+
+
 @pytest.mark.parametrize(("case", "returncode", "expect"), [
     ("clean", 0, None),
     ("finding", 1, "JS_SAST_SCANNER_FAILED_OR_FINDINGS"),

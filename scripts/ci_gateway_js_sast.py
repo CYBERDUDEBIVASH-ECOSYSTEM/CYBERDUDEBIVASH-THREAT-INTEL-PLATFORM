@@ -109,6 +109,20 @@ def build_scope(root: Path, destination: Path) -> int:
     return 0
 
 
+def scanner_error_metadata(item: object, targets: set[str]) -> dict:
+    """Bounded, secret-safe description of one scanner error: its kind, level and target path only.
+
+    The scanner message is never logged (it can quote source text). Without this a fail-closed run printed only
+    `RuntimeError`, which made a one-line parse warning indistinguishable from a missing report."""
+    item = item if isinstance(item, dict) else {}
+    kind = re.match(r"[A-Za-z]{1,40}", re.sub(r"^[\s\[\]'\"]+", "", str(item.get("type", ""))))
+    level = re.fullmatch(r"[a-z]{1,16}", str(item.get("level", "")))
+    path = PurePosixPath(str(item.get("path", ""))).as_posix().removeprefix("./")
+    return {"scanner": "semgrep", "error": kind.group(0) if kind else "UNKNOWN",
+            "level": level.group(0) if level else "unknown",
+            "path": path if path in targets else "UNKNOWN_TARGET"}
+
+
 def validate_report(report: object, targets: list[str]) -> list[dict]:
     if not isinstance(report, dict) or not isinstance(report.get("version"), str):
         raise ValueError("JS_SAST_REPORT_INVALID")
@@ -123,6 +137,8 @@ def validate_report(report: object, targets: list[str]) -> list[dict]:
     if not set(targets).issubset(normalized):
         raise ValueError("JS_SAST_INCOMPLETE_SCAN")
     if errors:
+        for item in errors[:10]:
+            print(json.dumps(scanner_error_metadata(item, normalized & set(targets))))
         raise RuntimeError("JS_SAST_SCANNER_REPORTED_ERRORS")
     if not all(isinstance(x, dict) for x in findings):
         raise ValueError("JS_SAST_FINDINGS_INVALID")
@@ -188,8 +204,10 @@ def main() -> int:
                 if args.scope_file is not None else scan(root, args.scan_from.resolve()))
     except (OSError, ValueError, RuntimeError, UnicodeError, json.JSONDecodeError,
             subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-        # Never echo subprocess stderr or source snippets: secret-safe failure.
-        print(f"::error::Gateway JavaScript SAST fail-closed: {type(exc).__name__}",
+        # Never echo subprocess stderr or source snippets: secret-safe failure. Only this module's own constant
+        # reason codes (JS_SAST_*) are appended; any other exception text is withheld.
+        code = str(exc) if isinstance(exc, (ValueError, RuntimeError)) and re.fullmatch(r"JS_SAST_[A-Z_]{1,60}", str(exc)) else ""
+        print(f"::error::Gateway JavaScript SAST fail-closed: {type(exc).__name__}" + (f" {code}" if code else ""),
               file=sys.stderr)
         return 1
 

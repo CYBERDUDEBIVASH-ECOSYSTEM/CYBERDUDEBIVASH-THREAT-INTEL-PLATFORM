@@ -2293,6 +2293,15 @@
                 if (line2) d.appendChild(node('span', line2, 'font-size:9px;'));
                 el.appendChild(d);
             }
+            // P0 R37: while live advisories are withheld (stale feed), point to the clearly labelled last verified publication
+            // instead of leaving the box empty. Navigation only: nothing stale enters the metrics, ticker or this preview.
+            function lastVerifiedLink(el){
+                var box = el.firstChild;
+                if (!box) return;
+                var a = node('a', 'VIEW LAST VERIFIED PUBLICATION (STALE \u2014 REFERENCE ONLY)', 'display:inline-block;margin-top:10px;font-size:10px;letter-spacing:1px;color:#f59e0b;');
+                a.href = '/last-verified.html';
+                box.appendChild(a);
+            }
             var SEV_COLOR = {CRITICAL:'#ef4444',HIGH:'#f97316',MEDIUM:'#f59e0b',LOW:'#6b7280'};
             var SEV_BG = {CRITICAL:'rgba(239,68,68,0.1)',HIGH:'rgba(249,115,22,0.1)',MEDIUM:'rgba(245,158,11,0.1)',LOW:'rgba(107,114,128,0.08)'};
             function sevOf(it){ return String(it.severity||it.risk_level||'INFO').toUpperCase(); }
@@ -2389,7 +2398,7 @@
                 var top = SNAP.previewItems(state, 5);
                 if (!top.length) {
                     // Stale is not empty: a withheld feed must not claim "no current advisories".
-                    if (state.mode === 'degraded') emptyBox(el, SNAP.tickerView(state).message, 'LIVE ADVISORIES WITHHELD UNTIL A FRESH FEED IS PUBLISHED');
+                    if (state.mode === 'degraded') { emptyBox(el, SNAP.tickerView(state).message, 'LIVE ADVISORIES WITHHELD UNTIL A FRESH FEED IS PUBLISHED'); lastVerifiedLink(el); }
                     else emptyBox(el, SNAP.MESSAGES.empty);
                     return;
                 }

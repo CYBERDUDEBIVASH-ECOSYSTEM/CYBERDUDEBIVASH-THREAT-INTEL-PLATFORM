@@ -183,6 +183,7 @@ import { dispatchFreshnessGuard } from './freshness-guard-dispatch.js';
 import { checkoutProviderAvailability } from './checkout-providers.js';
 import { legacyOrderEntitlement } from './legacy-order-authority.js';
 import { issueKeyRedemption, redeemKeyToken } from './key-redemption.js';
+import { buildLastVerifiedSnapshot, SNAPSHOT_ROUTE } from './last-verified-snapshot.js';
 // Issue #288: Durable Object class the Workers runtime instantiates via the
 // GUMROAD_PROVISIONING_LOCK binding (wrangler.toml). Must be a named export
 // of the Worker's main module -- see gumroad-provisioning-lock.js's header
@@ -7389,6 +7390,19 @@ async function handleRequest(request, env, ctx) {
         stripPublicLatestPremiumFields(applyTierGateV2(i, "free", null))) };
     }
     return jsonResp(data, 200, { "Cache-Control": liveFreshCacheControl(data, 120) });
+  }
+
+  // --- /api/v1/intel/last-verified.json (P0 R37) -------------------------------
+  // The last publication that PASSED verification, labelled STALE with its real age, on its OWN route so every live
+  // route keeps failing closed (R36). Free-tier public projection only, identical for every caller; bounded age and size;
+  // unverifiable or too-old publications return 503 with no items. See last-verified-snapshot.js for the full contract.
+  if (path === SNAPSHOT_ROUTE) {
+    if (method !== "GET" && method !== "HEAD") return errorResp("Method not allowed", 405);
+    const stored = await r2Get(env, LATEST_JSON_KEY);
+    const snapshot = buildLastVerifiedSnapshot(stored, {
+      tlpVerified: stored !== null && stored !== undefined && publicTlpJsonVerified(stored),
+    });
+    return jsonResp(snapshot.body, snapshot.status, snapshot.headers);
   }
 
   // --- /api/v1/intel/top10.json -----------------------------------------------
